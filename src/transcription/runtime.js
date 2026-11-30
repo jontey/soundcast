@@ -604,6 +604,11 @@ export class TranscriptionRuntime {
     return this.sessions.get(roomId) || null;
   }
 
+  renameRoomEvent(roomId, recordingId, eventName) {
+    const session = this.sessions.get(roomId);
+    if (session && session.recordingId === recordingId) session.eventName = eventName;
+  }
+
   async recoverTranscriptionSessions() {
     const activeSessions = listActiveTranscriptionSessions();
     const result = { recovered: 0, failed: 0, blocked: 0 };

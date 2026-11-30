@@ -558,6 +558,7 @@
     let monitorRtpCapabilities = null;
     let monitorChannel = null;
     let publisherChatWidget = null;
+    let roomChatWidget = null;
 
     // Reconnection state
     let roomReconnectAttempts = 0;
@@ -1030,6 +1031,10 @@
             handleRecordingStatus(message);
           } else if (message.type === 'publisher-chat-message') {
             appendPublisherChat(message.data);
+          } else if (message.type === 'room-chat-message') {
+            if (roomChatWidget && message.data?.text) roomChatWidget.appendMessage(message.data);
+          } else if (message.type === 'room-chat-history') {
+            if (roomChatWidget) roomChatWidget.setMessages(Array.isArray(message?.data?.messages) ? message.data.messages : [], 'No room messages yet.');
           } else if (message.type === 'publisher-chat-history') {
             const messages = Array.isArray(message?.data?.messages) ? message.data.messages : [];
             renderPublisherChat(messages);
@@ -1094,6 +1099,7 @@
       // Connect to SFU
       connectToSfu();
       ws.send(JSON.stringify({ type: 'publisher-chat-history-request' }));
+      ws.send(JSON.stringify({ type: 'room-chat-history-request' }));
     }
 
     function populateMonitorChannels(channels) {
@@ -1131,6 +1137,12 @@
         type: 'publisher-chat-send',
         data: { text }
       }));
+      return true;
+    }
+
+    function sendRoomChat(text) {
+      if (!text || !ws || ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify({ type: 'room-chat-send', data: { scope: 'room', text } }));
       return true;
     }
 
@@ -1669,6 +1681,19 @@
       renderMessage: (message) => {
         const senderLabel = message.sender === 'admin' ? 'Admin' : 'You';
         return `<div class="chat-row"><strong>${senderLabel}</strong> <small>${formatChatTimestamp(message.timestamp)}</small><br>${escapeHtml(message.text)}</div>`;
+      }
+    });
+
+    roomChatWidget = window.SoundcastFloatingChat.create({
+      buttonLabel: 'Room Chat',
+      title: 'Room Chat (everyone in this room)',
+      inputPlaceholder: 'Message everyone...',
+      emptyMessage: 'No room messages yet.',
+      position: { right: 20, fabBottom: 72, panelBottom: 126 },
+      onSend: sendRoomChat,
+      renderMessage: (message) => {
+        const scopeLabel = message.scope === 'admin' ? ' (to admin)' : '';
+        return `<div class="chat-row"><strong>${escapeHtml(message.senderName || 'Someone')}${scopeLabel}</strong> <small>${formatChatTimestamp(message.timestamp)}</small><br>${escapeHtml(message.text)}</div>`;
       }
     });
 

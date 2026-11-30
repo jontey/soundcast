@@ -39,7 +39,14 @@
     .status { min-height: 1.3em; color: #24683c; }
     .live-grid { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
     .live-pill { padding: 9px 12px; border-radius: 8px; background: #e8edf8; font-size: .9rem; }
-    .messages { height: 86px; overflow: auto; background: #f7f9fc; border: 1px solid #dce2ec; border-radius: 8px; padding: 10px; font-size: .88rem; }
+    .messages { height: 220px; overflow: auto; background: #f7f9fc; border: 1px solid #dce2ec; border-radius: 8px; padding: 10px; font-size: .88rem; }
+    .message-line { padding: 3px 0; line-height: 1.35; }
+    .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
+    .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: #e8edf8; color: #19345d; }
+    .scope.room { background: #def3e6; color: #1d5e36; }
+    .scope.admin { background: #fde9d4; color: #8a4510; }
+    .recording-state { font-weight: 650; margin: 14px 0 0; }
+    .recording-state.live { color: #b3262e; }
     .hidden { display: none !important; }
     @media(max-width: 900px) { .workspace, .controls-grid { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
   </style>
@@ -82,15 +89,24 @@
       <section class="card">
         <h2>Live room</h2>
         <div id="liveStats" class="live-grid" aria-live="polite">Connecting to live status…</div>
-        <div class="row">
-          <button id="recordBtn" class="secondary">Start recording</button>
-          <div class="field"><label for="chatPublisher">Message publisher</label><select id="chatPublisher"></select></div>
-          <div class="field"><label for="chatText">Message</label><input id="chatText" maxlength="1000" placeholder="Check your microphone…"></div>
-          <button id="sendChatBtn">Send</button>
+        <p id="recordingState" class="recording-state" role="status">Not recording</p>
+        <div id="ownerRecordingControls" class="row hidden" style="margin-top:12px">
+          <button id="recordBtn">Start recording</button>
+          <div class="field"><label for="eventName">Event name</label><input id="eventName" maxlength="120" placeholder="Name this event any time"></div>
+          <button id="saveEventBtn" class="secondary">Save name</button>
         </div>
-        <div id="chatMessages" class="messages" aria-live="polite"></div>
       </section>
       </div>
+
+      <section class="card">
+        <h2>Messages</h2>
+        <div class="row">
+          <div class="field" style="flex:0 1 260px"><label for="chatTarget">To</label><select id="chatTarget"></select></div>
+          <div class="field" style="flex:3"><label for="chatText">Message</label><input id="chatText" maxlength="1000" placeholder="Check your microphone…"></div>
+          <button id="sendChatBtn">Send</button>
+        </div>
+        <div id="chatMessages" class="messages" aria-live="polite" style="margin-top:14px"></div>
+      </section>
 
       <div class="workspace">
         <section class="card pane">
@@ -162,6 +178,7 @@
       $('adminToggleBtn').classList.toggle('hidden', !owner);
       $('ownerRoomTools').classList.toggle('hidden', !owner);
       $('roomHint').classList.toggle('hidden', !owner);
+      $('ownerRecordingControls').classList.toggle('hidden', !owner);
       if (owner) {
         const data = await api('/api/rooms');
         state.rooms = data.rooms;
@@ -187,15 +204,26 @@
       state.languages = languageData.languages;
       $('roomLanguages').value = state.languages.join(', ');
       refreshTeamControls();
+      eventNameDirty = false;
+      requestChatHistory();
       status(`${state.publishers.length} publisher${state.publishers.length === 1 ? '' : 's'} in ${slug}`);
       renderLive();
       renderRecording();
     }
     function refreshTeamControls() {
-      const selectedChatPublisher = $('chatPublisher').value;
+      const selectedChatTarget = $('chatTarget').value || 'room';
       const selectedListenChannel = $('listenChannel').value;
-      $('chatPublisher').replaceChildren(new Option('Choose publisher', ''), ...state.publishers.map(p => new Option(p.name, String(p.id))));
-      $('chatPublisher').value = selectedChatPublisher;
+      const targets = [new Option('Everyone in room', 'room')];
+      if (state.auth?.role !== 'admin') targets.push(new Option('Admin only', 'admin'));
+      if (state.publishers.length) {
+        const group = document.createElement('optgroup');
+        group.label = 'One publisher';
+        group.append(...state.publishers.map(p => new Option(p.name, `publisher:${p.id}`)));
+        targets.push(group);
+      }
+      $('chatTarget').replaceChildren(...targets);
+      $('chatTarget').value = selectedChatTarget;
+      if (!$('chatTarget').value) $('chatTarget').value = 'room';
       const channels = state.languages;
       const selectedBroadcastChannel = $('broadcastChannel').value;
       $('broadcastChannel').replaceChildren(new Option('Choose language', ''), ...channels.map(name => new Option(name, name)));
@@ -214,23 +242,57 @@
       }));
       if (!names.length) $('liveStats').textContent = 'Add a language to create the first channel.';
     }
+    let eventNameDirty = false;
     function renderRecording() {
-      const active = Boolean(state.recording[currentRoom()]?.isRecording);
+      const recording = state.recording[currentRoom()] || {};
+      const active = Boolean(recording.isRecording);
       $('recordBtn').textContent = active ? 'Stop recording' : 'Start recording';
+      $('recordBtn').classList.toggle('secondary', active);
+      const name = recording.eventName || '';
+      $('recordingState').classList.toggle('live', active);
+      $('recordingState').textContent = active
+        ? `● Recording${name ? ` · ${name}` : ''}`
+        : (recording.eventId ? `Not recording · last event: ${name}` : 'Not recording');
+      if (!eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventId ? name : '';
+    }
+    function chatLabel(message) {
+      if (message.scope === 'room') return ['room', 'Everyone', `${message.senderName}: `];
+      if (message.scope === 'admin') return ['admin', 'Admin only', `${message.senderName}: `];
+      return message.sender === 'admin'
+        ? ['', `To ${message.publisherName || 'publisher'}`, 'Team: ']
+        : ['', `From ${message.publisherName || 'publisher'}`, ''];
     }
     function renderChat() {
+      const nearBottom = $('chatMessages').scrollHeight - $('chatMessages').scrollTop - $('chatMessages').clientHeight < 40;
+      if (!state.chat.length) { $('chatMessages').textContent = 'No messages yet.'; return; }
       $('chatMessages').replaceChildren(...state.chat.map(message => {
-        const line = document.createElement('div');
-        line.textContent = `${message.publisherName || 'Publisher'} ${message.sender === 'admin' ? '← team' : '→ team'}: ${message.text}`;
+        const [scopeClass, scopeText, prefix] = chatLabel(message);
+        const line = document.createElement('div'); line.className = 'message-line';
+        const time = document.createElement('time');
+        time.textContent = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const scope = document.createElement('span'); scope.className = `scope ${scopeClass}`; scope.textContent = scopeText;
+        const sender = document.createElement('strong'); sender.textContent = prefix;
+        line.append(time, scope, sender, document.createTextNode(message.text));
         return line;
       }));
-      $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+      if (nearBottom) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+    }
+    function addChat(messages) {
+      const known = new Set(state.chat.map(message => message.id));
+      for (const message of messages) if (!known.has(message.id)) { state.chat.push(message); known.add(message.id); }
+      state.chat.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+      renderChat();
+    }
+    function requestChatHistory() {
+      state.chat = []; renderChat();
+      if (state.ws?.readyState === WebSocket.OPEN && currentRoom()) state.ws.send(JSON.stringify({ type: 'room-chat-history-request', data: { roomSlug: currentRoom() } }));
     }
     function connectLive() {
       if (state.ws) state.ws.close();
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${protocol}//${location.host}/ws/admin`);
       state.ws = ws;
+      ws.onopen = requestChatHistory;
       ws.onmessage = event => {
         const message = JSON.parse(event.data);
         if (message.type === 'channel-stats') { state.stats = message.stats || {}; renderLive(); }
@@ -241,10 +303,10 @@
         }
         if (message.type === 'recording-stats') { state.recording = message.stats || {}; renderRecording(); }
         if (message.type === 'recording-status') { state.recording[message.roomSlug] = message; renderRecording(); }
-        if (message.type === 'publisher-chat-history') { state.chat = message.data.messages || []; renderChat(); }
-        if (message.type === 'publisher-chat-message' && message.data.roomSlug === currentRoom() && String(message.data.publisherId) === $('chatPublisher').value) {
-          state.chat.push(message.data); renderChat();
+        if (message.type === 'room-chat-history' && message.data.roomSlug === currentRoom()) {
+          state.chat = []; addChat([...(message.data.messages || []), ...(message.data.publisherMessages || [])]);
         }
+        if ((message.type === 'room-chat-message' || message.type === 'publisher-chat-message') && message.data.roomSlug === currentRoom()) addChat([message.data]);
       };
       ws.onclose = () => { if (state.auth && state.ws === ws) setTimeout(connectLive, 3000); };
     }
@@ -260,51 +322,54 @@
     });
     $('logoutBtn').addEventListener('click', async () => { await Promise.all([publisherMedia.stop(), listenerMedia.stop()]); await api('/api/auth/logout', { method: 'POST', body: '{}' }); location.reload(); });
     $('roomSelect').addEventListener('change', loadRoom);
-    $('chatPublisher').addEventListener('change', () => {
-      state.chat = []; renderChat();
-      if (state.ws?.readyState === WebSocket.OPEN && $('chatPublisher').value) state.ws.send(JSON.stringify({ type: 'admin-chat-history-request', data: { roomSlug: currentRoom(), publisherId: Number($('chatPublisher').value) } }));
-    });
-    $('sendChatBtn').addEventListener('click', () => {
-      const publisherId = Number($('chatPublisher').value), text = $('chatText').value.trim();
-      if (!publisherId || !text || state.ws?.readyState !== WebSocket.OPEN) return status('Choose a publisher and enter a message');
-      state.ws.send(JSON.stringify({ type: 'admin-chat-send', data: { roomSlug: currentRoom(), publisherId, text } }));
+    function sendChat() {
+      const target = $('chatTarget').value, text = $('chatText').value.trim();
+      if (!text) return;
+      if (state.ws?.readyState !== WebSocket.OPEN) return status('Message connection is not ready yet');
+      if (target.startsWith('publisher:')) {
+        state.ws.send(JSON.stringify({ type: 'admin-chat-send', data: { roomSlug: currentRoom(), publisherId: Number(target.split(':')[1]), text } }));
+      } else {
+        state.ws.send(JSON.stringify({ type: 'room-chat-send', data: { roomSlug: currentRoom(), scope: target, text, senderName: $('broadcastName').value.trim() } }));
+      }
       $('chatText').value = '';
-    });
+    }
+    $('sendChatBtn').addEventListener('click', sendChat);
+    $('chatText').addEventListener('keydown', event => { if (event.key === 'Enter') sendChat(); });
+    $('eventName').addEventListener('input', () => { eventNameDirty = true; });
     $('recordBtn').addEventListener('click', async () => {
       const slug = currentRoom(), active = Boolean(state.recording[slug]?.isRecording);
+      $('recordBtn').disabled = true;
       try {
         if (!active) {
-          let eventName = prompt('Event name (required):', state.recording[slug]?.eventName || '');
-          if (eventName === null) return;
-          eventName = eventName.trim();
-          if (!eventName) return status('Event name is required');
-
-          let response = await fetch(`/api/rooms/${encodeURIComponent(slug)}/recordings/start`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ event_name: eventName, enable_transcription: false })
-          });
-
-          if (response.status === 503) {
-            const errorPayload = await response.json().catch(() => ({}));
-            const reason = errorPayload.message || 'Transcription is unavailable';
-            if (!confirm(`${reason}\n\nStart recording without transcription?`)) throw new Error(reason);
-            response = await fetch(`/api/rooms/${encodeURIComponent(slug)}/recordings/start`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ event_name: eventName, enable_transcription: false })
-            });
-          }
-
-          const payload = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(payload.message || `Request failed (${response.status})`);
-          status('Recording started');
+          // Recording starts immediately; a name typed beforehand is used, otherwise the event gets a dated name to edit later.
+          const body = { enable_transcription: false };
+          if (eventNameDirty && $('eventName').value.trim()) body.event_name = $('eventName').value.trim();
+          const result = await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/start`, { method: 'POST', body: JSON.stringify(body) });
+          eventNameDirty = false;
+          state.recording[slug] = { ...state.recording[slug], isRecording: true, eventId: result.eventId, eventName: result.eventName };
+          renderRecording();
+          status('Recording started. You can rename the event any time.');
         } else {
           await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/stop`, { method: 'POST', body: JSON.stringify({}) });
           status('Recording stopped');
         }
       } catch (error) { status(error.message); }
+      $('recordBtn').disabled = false;
     });
+    async function saveEventName() {
+      const slug = currentRoom(), eventId = state.recording[slug]?.eventId, name = $('eventName').value.trim();
+      if (!name) return status('Enter an event name');
+      if (!eventId) return status('Start recording first. The name you typed will be used.');
+      try {
+        const event = await api(`/api/rooms/${encodeURIComponent(slug)}/events/${eventId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+        eventNameDirty = false;
+        state.recording[slug] = { ...state.recording[slug], eventName: event.name };
+        renderRecording();
+        status('Event name saved');
+      } catch (error) { status(error.message); }
+    }
+    $('saveEventBtn').addEventListener('click', saveEventName);
+    $('eventName').addEventListener('keydown', event => { if (event.key === 'Enter') saveEventName(); });
     $('savePinBtn').addEventListener('click', async () => {
       try { await api(`/api/rooms/${encodeURIComponent(currentRoom())}/access`, { method: 'PUT', body: JSON.stringify({ pin: $('roomPin').value }) }); $('roomPin').value = ''; status('Room PIN saved'); }
       catch (error) { status(error.message); }

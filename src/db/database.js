@@ -91,8 +91,29 @@ export function initDatabase(dbPath = './soundcast.db') {
     db.exec(statement);
   }
 
+  ensureColumns(db);
+
   console.log('Database initialized successfully');
   return db;
+}
+
+/**
+ * Add columns that schema.sql declares but older databases predate.
+ * CREATE TABLE IF NOT EXISTS never alters an existing table, so new columns land here.
+ */
+function ensureColumns(database) {
+  const additions = [
+    ['rooms', 'room_pin_hash', 'TEXT'],
+    ['recordings', 'event_id', 'INTEGER REFERENCES events(id)']
+  ];
+  for (const [table, column, definition] of additions) {
+    const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some(existing => existing.name === column)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      console.log(`[Database] Added ${table}.${column}`);
+    }
+  }
+  database.exec('CREATE INDEX IF NOT EXISTS idx_recordings_event_id ON recordings(event_id)');
 }
 
 /**

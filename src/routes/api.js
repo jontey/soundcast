@@ -1,8 +1,9 @@
 import { createRoom, getRoomBySlug, updateRoom, listAllRooms, deleteRoom, setRoomPin, getRoomLanguages, setRoomLanguages } from '../db/models/room.js';
-import { authorizeRoomApi, revokeRoomSessions, currentSession } from '../auth.js';
+import { authorizeRoomApi, revokeRoomSessions, currentSession, requireAdmin } from '../auth.js';
 import { createPublisher, listPublishersByRoom, deletePublisher, getPublisherById, updatePublisher } from '../db/models/publisher.js';
 import { startRecording, stopRecording, getRecordingStatus, isRecording } from '../recording/recorder.js';
 import { listRecordingsByRoomId } from '../db/models/recording.js';
+import { createEvent, getEventById, renameEvent, normalizeEventName, MAX_EVENT_NAME_LENGTH } from '../db/models/event.js';
 import { listTranscriptionSessionsByRoom, countTranscriptionSessionsByRoom } from '../db/models/transcription.js';
 
 /**
@@ -404,11 +405,12 @@ export async function registerApiRoutes(fastify) {
 
   // ============ Recording Endpoints ============
 
-  // POST /api/rooms/:room_slug/recordings/start - Start recording
-  fastify.post('/api/rooms/:room_slug/recordings/start', async (request, reply) => {
+  // POST /api/rooms/:room_slug/recordings/start - Start recording (owner only).
+  // event_name is optional: the recording starts under a dated default name the owner can rename later.
+  fastify.post('/api/rooms/:room_slug/recordings/start', { preHandler: requireAdmin }, async (request, reply) => {
     const { room_slug } = request.params;
     const body = request.body || {};
-    const eventName = (body.event_name || '').trim();
+    const requestedEventName = normalizeEventName(body.event_name);
     const enableTranscription = body.enable_transcription !== false;
 
     try {
@@ -425,13 +427,6 @@ export async function registerApiRoutes(fastify) {
         return reply.code(409).send({
           error: 'Conflict',
           message: 'Recording already in progress for this room'
-        });
-      }
-
-      if (!eventName) {
-        return reply.code(400).send({
-          error: 'Bad Request',
-          message: 'Missing required field: event_name'
         });
       }
 
@@ -453,7 +448,9 @@ export async function registerApiRoutes(fastify) {
         }
       }
 
-      const result = await startRecording(room_slug, room.id);
+      const event = createEvent(room.id, requestedEventName);
+      const eventName = event.name;
+      const result = await startRecording(room_slug, room.id, event);
       let transcriptionStatus = null;
 
       if (enableTranscription && transcriptionRuntime) {
@@ -486,7 +483,9 @@ export async function registerApiRoutes(fastify) {
           recordingId: result.recordingId,
           folderName: result.folderName,
           startedAt: result.startedAt,
-          trackCount: result.trackCount
+          trackCount: result.trackCount,
+          eventId: event.id,
+          eventName
         });
       }
 
@@ -510,8 +509,8 @@ export async function registerApiRoutes(fastify) {
     }
   });
 
-  // POST /api/rooms/:room_slug/recordings/stop - Stop recording
-  fastify.post('/api/rooms/:room_slug/recordings/stop', async (request, reply) => {
+  // POST /api/rooms/:room_slug/recordings/stop - Stop recording (owner only)
+  fastify.post('/api/rooms/:room_slug/recordings/stop', { preHandler: requireAdmin }, async (request, reply) => {
     const { room_slug } = request.params;
 
     try {
@@ -545,7 +544,9 @@ export async function registerApiRoutes(fastify) {
           folderName: result.folderName,
           startedAt: result.startedAt,
           stoppedAt: result.stoppedAt,
-          trackCount: result.trackCount
+          trackCount: result.trackCount,
+          eventId: result.eventId,
+          eventName: result.eventName
         });
       }
 
@@ -561,6 +562,24 @@ export async function registerApiRoutes(fastify) {
         message: error.message || 'Failed to stop recording'
       });
     }
+  });
+
+  // PUT /api/rooms/:room_slug/events/:event_id - Rename an event (owner only), during or after recording
+  fastify.put('/api/rooms/:room_slug/events/:event_id', { preHandler: requireAdmin }, async (request, reply) => {
+    const room = getRoomBySlug(request.params.room_slug);
+    if (!room) return reply.code(404).send({ error: 'Not Found', message: 'Room not found' });
+    const event = getEventById(Number(request.params.event_id));
+    if (!event || event.room_id !== room.id) return reply.code(404).send({ error: 'Not Found', message: 'Event not found' });
+    const name = normalizeEventName(request.body?.name);
+    if (!name) return reply.code(400).send({ error: 'Bad Request', message: 'Event name is required' });
+
+    const renamed = renameEvent(event.id, name);
+    const status = getRecordingStatus(room.id);
+    if (status?.eventId === renamed.id) {
+      request.server.transcriptionRuntime?.renameRoomEvent?.(room.id, status.recordingId, renamed.name);
+      request.server.notifyRecordingStatusChange?.(room.slug, status);
+    }
+    return { id: renamed.id, name: renamed.name, updatedAt: renamed.updated_at, maxLength: MAX_EVENT_NAME_LENGTH };
   });
 
   // GET /api/rooms/:room_slug/recordings/status - Get current recording status
@@ -593,7 +612,7 @@ export async function registerApiRoutes(fastify) {
       return reply.code(200).send({
         ...status,
         transcriptionActive: Boolean(transcriptionStatus),
-        eventName: transcriptionStatus?.eventName || null,
+        eventName: status.eventName || transcriptionStatus?.eventName || null,
         transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
         modelName: transcriptionStatus?.modelName || null,
         sidecarMode: transcriptionStatus?.sidecarMode || null,
@@ -632,7 +651,9 @@ export async function registerApiRoutes(fastify) {
           folderName: r.folder_name,
           status: r.status,
           startedAt: r.started_at,
-          stoppedAt: r.stopped_at
+          stoppedAt: r.stopped_at,
+          eventId: r.event_id ?? null,
+          eventName: r.event_id ? getEventById(r.event_id)?.name ?? null : null
         }))
       });
     } catch (error) {

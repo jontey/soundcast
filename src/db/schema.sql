@@ -32,10 +32,23 @@ CREATE TABLE IF NOT EXISTS publishers (
     FOREIGN KEY (room_id) REFERENCES rooms(id)
 );
 
+-- 2.55. Events Model (named occasions that group recordings, renameable after recording starts)
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (room_id) REFERENCES rooms(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_room_id ON events(room_id);
+
 -- 2.6. Recordings Model (room-level recording sessions)
 CREATE TABLE IF NOT EXISTS recordings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room_id INTEGER NOT NULL,
+    event_id INTEGER REFERENCES events(id),     -- Added by ensureColumns on older databases
     folder_name TEXT NOT NULL,                   -- Unique folder: "roomSlug_YYYYMMDD_HHMMSS"
     status TEXT NOT NULL DEFAULT 'recording',    -- recording, stopped, error
     started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

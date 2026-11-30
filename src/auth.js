@@ -35,7 +35,7 @@ export function currentSession(request) {
 
 function setSession(request, reply, identity) {
   const key = randomBytes(32).toString('hex');
-  sessions.set(key, { ...identity, expiresAt: Date.now() + SESSION_MS });
+  sessions.set(key, { ...identity, id: randomBytes(8).toString('hex'), expiresAt: Date.now() + SESSION_MS });
   const secure = request.protocol === 'https' ? '; Secure' : '';
   reply.header('Set-Cookie', `soundcast_session=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`);
 }

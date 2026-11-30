@@ -401,6 +401,59 @@ function getPublisherChatHistory(publisherId) {
   return publisherChatHistory.get(publisherId) || [];
 }
 
+// Room-wide chat. scope 'room' reaches everyone in the room (studio team and publishers);
+// scope 'admin' reaches owner sessions plus the sender.
+const ROOM_CHAT_SCOPES = new Set(['room', 'admin']);
+const roomChatHistory = new Map(); // roomSlug -> messages
+
+function canSeeRoomChat(viewer, message) {
+  if (message.scope === 'room') return true;
+  if (viewer.role === 'admin') return true;
+  if (viewer.sessionId && viewer.sessionId === message.senderSessionId) return true;
+  return Boolean(viewer.publisherId && viewer.publisherId === message.senderPublisherId);
+}
+
+function publicRoomChatMessage(message) {
+  const { senderSessionId, ...visible } = message;
+  return visible;
+}
+
+function visibleRoomChatHistory(roomSlug, viewer) {
+  return (roomChatHistory.get(roomSlug) || [])
+    .filter(message => canSeeRoomChat(viewer, message))
+    .map(publicRoomChatMessage);
+}
+
+function sendRoomChatMessage({ roomSlug, scope, text, sender, senderName, senderSessionId = null, senderPublisherId = null }) {
+  const body = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
+  if (!body || !ROOM_CHAT_SCOPES.has(scope)) return;
+  const message = {
+    id: uuidv4(),
+    roomSlug,
+    scope,
+    sender,
+    senderName,
+    senderPublisherId,
+    senderSessionId,
+    text: body,
+    timestamp: new Date().toISOString()
+  };
+  if (!roomChatHistory.has(roomSlug)) roomChatHistory.set(roomSlug, []);
+  const history = roomChatHistory.get(roomSlug);
+  history.push(message);
+  if (history.length > 200) history.splice(0, history.length - 200);
+
+  const payload = JSON.stringify({ type: 'room-chat-message', data: publicRoomChatMessage(message) });
+  for (const [socket, session] of adminClients) {
+    if (!canAccessRoom(session, roomSlug) || !canSeeRoomChat({ role: session.role, sessionId: session.id }, message)) continue;
+    try { socket.send(payload); } catch (e) { fastify.log.error(`Failed sending room chat to studio: ${e.message}`); }
+  }
+  for (const client of roomPublisherClients.values()) {
+    if (client.roomSlug !== roomSlug || !canSeeRoomChat({ role: 'publisher', publisherId: client.publisherId }, message)) continue;
+    try { client.socket.send(payload); } catch (e) { fastify.log.error(`Failed sending room chat to publisher: ${e.message}`); }
+  }
+}
+
 function broadcastAdminMessage(payload) {
   if (adminClients.size === 0) return;
   for (const [socket, session] of adminClients) {
@@ -487,7 +540,7 @@ function getAllRecordingStatus() {
         ...status,
         transcriptionActive: Boolean(transcriptionStatus),
         transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-        eventName: transcriptionStatus?.eventName || null,
+        eventName: status.eventName || transcriptionStatus?.eventName || null,
         modelName: transcriptionStatus?.modelName || null,
         sidecarMode: transcriptionStatus?.sidecarMode || null,
         sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
@@ -545,7 +598,7 @@ function notifyRecordingStatusChange(roomSlug, status) {
     ...status,
     transcriptionActive: Boolean(transcriptionStatus),
     transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-    eventName: transcriptionStatus?.eventName || null,
+    eventName: status.eventName || transcriptionStatus?.eventName || null,
     modelName: transcriptionStatus?.modelName || null,
     sidecarMode: transcriptionStatus?.sidecarMode || null,
     sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
@@ -1875,7 +1928,7 @@ async function registerRoomWsRoutes(fastify) {
         isRecording: isRecording(room.id),
         transcriptionActive: Boolean(transcriptionStatus),
         transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-        eventName: transcriptionStatus?.eventName || null,
+        eventName: getRecordingStatus(room.id)?.eventName || transcriptionStatus?.eventName || null,
         sidecarMode: transcriptionStatus?.sidecarMode || null,
         sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
         sidecarCapacity: transcriptionStatus?.sidecarCapacity || null,
@@ -1923,6 +1976,20 @@ async function registerRoomWsRoutes(fastify) {
           broadcastAdminMessage({
             type: 'publisher-chat-message',
             data: chatMessage
+          });
+        } else if (payload.type === 'room-chat-history-request') {
+          connection.send(JSON.stringify({
+            type: 'room-chat-history',
+            data: { roomSlug: slug, messages: visibleRoomChatHistory(slug, { role: 'publisher', publisherId: publisher.id }) }
+          }));
+        } else if (payload.type === 'room-chat-send') {
+          sendRoomChatMessage({
+            roomSlug: slug,
+            scope: payload?.data?.scope,
+            text: payload?.data?.text,
+            sender: 'publisher',
+            senderName: publisher.name,
+            senderPublisherId: publisher.id
           });
         } else if (payload.type === 'webrtc_signal') {
           // In a full implementation, this would relay to the SFU
@@ -2032,6 +2099,35 @@ async function registerAdminWsRoutes(fastify) {
             type: 'publisher-chat-message',
             data: chatMessage
           });
+        } else if (payload.type === 'room-chat-send') {
+          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
+          if (!getRoomBySlug(roomSlug) || !canAccessRoom(session, roomSlug)) return;
+          const owner = session.role === 'admin';
+          const name = typeof payload?.data?.senderName === 'string' ? payload.data.senderName.trim().slice(0, 80) : '';
+          sendRoomChatMessage({
+            roomSlug,
+            scope: payload?.data?.scope,
+            text: payload?.data?.text,
+            sender: owner ? 'admin' : 'room',
+            senderName: owner ? 'Admin' : (name || 'Room team'),
+            senderSessionId: session.id
+          });
+        } else if (payload.type === 'room-chat-history-request') {
+          // Studio feed: room/admin messages this session may see plus every publisher thread in the room.
+          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
+          if (!getRoomBySlug(roomSlug) || !canAccessRoom(session, roomSlug)) return;
+          const publisherMessages = [];
+          for (const messages of publisherChatHistory.values()) {
+            publisherMessages.push(...messages.filter(message => message.roomSlug === roomSlug));
+          }
+          connection.send(JSON.stringify({
+            type: 'room-chat-history',
+            data: {
+              roomSlug,
+              messages: visibleRoomChatHistory(roomSlug, { role: session.role, sessionId: session.id }),
+              publisherMessages
+            }
+          }));
         } else if (payload.type === 'admin-chat-history-request') {
           const publisherId = Number(payload?.data?.publisherId);
           const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
