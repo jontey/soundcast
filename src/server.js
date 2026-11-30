@@ -279,8 +279,30 @@ fastify.register(fastifyWebsocket, {
 fastify.register(registerAuthRoutes);
 fastify.register(registerApiRoutes);
 
+// Browsers only allow microphone access in a secure context, so pages that publish audio
+// move plain-HTTP visitors to HTTPS. Behind a TLS proxy (X-Forwarded-Proto) the same host is
+// reused; on direct access the built-in HTTPS server is used when it is running.
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function httpsRedirectTarget(request) {
+  if (process.env.HTTPS_REDIRECT === 'false') return null;
+  const forwardedProto = String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  if (forwardedProto === 'https') return null;
+  const host = String(request.headers['x-forwarded-host'] || request.headers.host || '').split(',')[0].trim();
+  const hostname = host.replace(/:\d+$/, '');
+  if (!hostname || LOCAL_HOSTNAMES.has(hostname)) return null;
+  if (forwardedProto === 'http') return `https://${host}${request.url}`;
+  if (!fastifyHttps) return null;
+  return `https://${hostname}:${HTTPS_PORT}${request.url}`;
+}
+
+async function requireSecureContext(request, reply) {
+  const target = httpsRedirectTarget(request);
+  if (target) return reply.redirect(target);
+}
+
 // Room-specific HTML routes
-fastify.get('/room/:slug/publish', async (request, reply) => {
+fastify.get('/room/:slug/publish', { preHandler: requireSecureContext }, async (request, reply) => {
   const { slug } = request.params;
 
   // Verify room exists
@@ -310,7 +332,7 @@ fastify.get('/admin', { preHandler: requireAdmin }, async (request, reply) => {
 });
 fastify.get('/admin.html', { preHandler: requireAdmin }, async (request, reply) => reply.sendFile('admin.html'));
 
-fastify.get('/studio', async (request, reply) => reply.sendFile('studio.html'));
+fastify.get('/studio', { preHandler: requireSecureContext }, async (request, reply) => reply.sendFile('studio.html'));
 
 // Opt-in Svelte listener page. The default /room/:slug/listen above serves the HTML listener.
 fastify.get('/room/:slug/listen-v2', async (request, reply) => {
