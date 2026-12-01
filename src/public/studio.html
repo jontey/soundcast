@@ -55,9 +55,9 @@
   <header><h1>Soundcast Studio</h1><button id="logoutBtn" class="secondary hidden">Sign out</button></header>
   <main>
     <section id="loginView" class="card login stack">
-      <div><h2>Join the studio</h2><p class="hint">Use the room name and PIN your organizer gave you. No special link is needed.</p></div>
+      <div><h2>Join the studio</h2><p id="loginHint" class="hint">Use the room code and PIN your organizer gave you. No special link is needed.</p></div>
       <div class="field"><label for="loginRole">I am joining as</label><select id="loginRole"><option value="room">Room co-host or publisher</option><option value="admin">Owner</option></select></div>
-      <div id="roomLoginFields" class="stack"><div class="field"><label for="loginRoom">Room code</label><input id="loginRoom" autocomplete="off" placeholder="main"></div><div class="field"><label for="loginPin">Room PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div></div>
+      <div id="roomLoginFields" class="stack"><div id="loginRoomField" class="field"><label for="loginRoom">Room code</label><input id="loginRoom" autocomplete="off" placeholder="main"></div><div class="field"><label for="loginPin">Room PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div></div>
       <div id="adminLoginFields" class="field hidden"><label for="loginPassword">Owner password</label><input id="loginPassword" type="password" autocomplete="current-password"></div>
       <button id="loginBtn">Enter studio</button><div id="loginError" class="error" role="alert"></div>
     </section>
@@ -65,7 +65,7 @@
     <div id="studioView" class="stack hidden">
       <section class="card">
         <div class="row">
-          <div class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
+          <div id="roomField" class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
           <div class="field" id="pinField"><label for="roomPin">Room PIN for co-hosts</label><input id="roomPin" type="password" placeholder="At least 6 characters"></div>
           <button id="savePinBtn">Set room PIN</button>
           <a id="adminToggleBtn" class="button secondary" href="/admin" target="_blank" rel="noopener">Advanced admin</a>
@@ -162,6 +162,8 @@
     function status(message) { $('topStatus').textContent = message; }
     function currentRoom() { return $('roomSelect').value; }
     function currentPublisher() { return state.publishers.find(p => p.id === state.activePublisherId); }
+    // The room picker only matters once there is more than one room.
+    function renderRoomField() { $('roomField').classList.toggle('hidden', state.rooms.length < 2); }
     function renderLoginRole() {
       const owner = $('loginRole').value === 'admin';
       $('roomLoginFields').classList.toggle('hidden', owner);
@@ -188,6 +190,7 @@
       $('roomSelect').replaceChildren(...state.rooms.map(room => new Option(room.name, room.slug)));
       if (owner && state.rooms.some(room => room.slug === 'main')) $('roomSelect').value = 'main';
       $('roomSelect').disabled = !owner;
+      renderRoomField();
       connectLive();
       await loadRoom();
     }
@@ -315,7 +318,8 @@
       $('loginError').textContent = '';
       try {
         const owner = $('loginRole').value === 'admin';
-        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'room', room_slug: $('loginRoom').value.trim(), pin: $('loginPin').value };
+        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'room', pin: $('loginPin').value };
+        if (!owner && $('loginRoom').value.trim()) body.room_slug = $('loginRoom').value.trim();
         const auth = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
         await showStudio(auth);
       } catch (error) { $('loginError').textContent = error.message; }
@@ -437,12 +441,18 @@
         state.rooms.push(room);
         $('roomSelect').add(new Option(room.name, room.slug));
         $('roomSelect').value = room.slug;
+        renderRoomField();
         $('newRoomName').value = ''; $('newRoomSlug').value = '';
         $('ownerRoomTools').open = false;
         await loadRoom(); status(`${room.name} created. Set a PIN before inviting the room team.`);
       } catch (error) { status(error.message); }
     });
     window.addEventListener('beforeunload', () => { publisherMedia.dispose(); listenerMedia.dispose(); });
+    api('/api/auth/login-options').then(options => {
+      if (options.roomCodeRequired) return;
+      $('loginRoomField').classList.add('hidden');
+      $('loginHint').textContent = 'Use the PIN your organizer gave you. No special link is needed.';
+    }).catch(() => {});
     api('/api/auth/me').then(showStudio).catch(() => {});
   </script>
 </body>

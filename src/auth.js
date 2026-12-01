@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'crypto';
-import { getRoomBySlug, verifyRoomPin } from './db/models/room.js';
+import { getRoomBySlug, verifyRoomPin, listAllRooms } from './db/models/room.js';
 
 const sessions = new Map();
 const attempts = new Map();
@@ -68,10 +68,19 @@ export function revokeRoomSessions(slug) {
   }
 }
 
+// With a single room, co-hosts sign in with just the PIN and the room is implied.
+function onlyRoomSlug() {
+  const rooms = listAllRooms();
+  return rooms.length === 1 ? rooms[0].slug : null;
+}
+
 export function registerAuthRoutes(fastify) {
+  fastify.get('/api/auth/login-options', async () => ({ roomCodeRequired: !onlyRoomSlug() }));
+
   fastify.post('/api/auth/login', async (request, reply) => {
     if (rateLimited(request)) return reply.code(429).send({ message: 'Too many attempts. Try again in five minutes.' });
-    const { role, password, room_slug: roomSlug, pin } = request.body || {};
+    const { role, password, pin } = request.body || {};
+    const roomSlug = request.body?.room_slug || onlyRoomSlug();
     if (role === 'admin') {
       const configured = process.env.ADMIN_PASSWORD;
       if (!configured || !equalSecret(password || '', configured)) {
