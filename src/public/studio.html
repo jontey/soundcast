@@ -66,6 +66,8 @@
       .live-menu-summary { max-width: none; flex: 1; }
       .live-panel { left: 0; right: auto; width: calc(100vw - 40px); }
     }
+    .spinner { width: 16px; height: 16px; margin-right: 8px; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .hidden { display: none !important; }
     @media(max-width: 900px) { .workspace { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
   </style>
@@ -96,13 +98,13 @@
     </div>
   </header>
   <main>
-    <section id="loginView" class="card login stack">
+    <form id="loginView" class="card login stack" novalidate>
       <div><h2>Join the studio</h2><p id="loginHint" class="hint">Use the room code and PIN your organizer gave you. No special link is needed.</p></div>
       <div class="field"><label for="loginRole">I am joining as</label><select id="loginRole"><option value="room">Room co-host or publisher</option><option value="admin">Owner</option></select></div>
       <div id="roomLoginFields" class="stack"><div id="loginRoomField" class="field"><label for="loginRoom">Room code</label><input id="loginRoom" autocomplete="off" placeholder="main"></div><div class="field"><label for="loginPin">Room PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div></div>
       <div id="adminLoginFields" class="field hidden"><label for="loginPassword">Owner password</label><input id="loginPassword" type="password" autocomplete="current-password"></div>
-      <button id="loginBtn">Enter studio</button><div id="loginError" class="error" role="alert"></div>
-    </section>
+      <button id="loginBtn" type="submit"><span class="spinner hidden" aria-hidden="true"></span><span id="loginBtnLabel">Enter studio</span></button><div id="loginError" class="error" role="alert"></div>
+    </form>
 
     <div id="studioView" class="stack hidden">
       <section class="card">
@@ -356,8 +358,17 @@
     $('loginRole').addEventListener('change', renderLoginRole);
     document.addEventListener('click', event => { if ($('liveMenu').open && !$('liveMenu').contains(event.target)) $('liveMenu').open = false; });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') $('liveMenu').open = false; });
-    $('loginBtn').addEventListener('click', async () => {
+    function setLoginBusy(busy) {
+      $('loginBtn').disabled = busy;
+      $('loginBtn').querySelector('.spinner').classList.toggle('hidden', !busy);
+      $('loginBtnLabel').textContent = busy ? 'Signing in…' : 'Enter studio';
+      $('loginView').setAttribute('aria-busy', String(busy));
+    }
+    $('loginView').addEventListener('submit', async event => {
+      event.preventDefault();
+      if ($('loginBtn').disabled) return;
       $('loginError').textContent = '';
+      setLoginBusy(true);
       try {
         const owner = $('loginRole').value === 'admin';
         const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'room', pin: $('loginPin').value };
@@ -365,6 +376,7 @@
         const auth = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
         await showStudio(auth);
       } catch (error) { $('loginError').textContent = error.message; }
+      setLoginBusy(false);
     });
     $('logoutBtn').addEventListener('click', async () => { await Promise.all([publisherMedia.stop(), listenerMedia.stop()]); await api('/api/auth/logout', { method: 'POST', body: '{}' }); location.reload(); });
     $('roomSelect').addEventListener('change', loadRoom);
