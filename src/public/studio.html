@@ -51,9 +51,6 @@
     .chat-composer .send-row input { flex: 1; }
     @media(min-width: 1100px) { body.chat-open { padding-right: 380px; } }
     @media(max-width: 640px) { .chat-sidebar { width: 100vw; } }
-    #studioView.owner #micCard { display: none; }
-    #studioView.owner .workspace { grid-template-columns: 1fr; }
-    #studioView.owner #roomCard { order: -1; }
     .message-line { padding: 3px 0; line-height: 1.35; }
     .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
     .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: #e8edf8; color: #19345d; }
@@ -155,7 +152,6 @@
         </div>
         <p id="roomHint" class="hint">Everyone with this room PIN can enter a broadcast name and help manage this room. Share it privately.</p>
         <details><summary>Available languages</summary><p class="hint">Add or remove the languages this room can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="roomLanguages">Languages</label><textarea id="roomLanguages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
-        <details id="ownerRoomTools"><summary>Create another room</summary><div class="row" style="margin-top:12px"><div class="field"><label for="newRoomName">Room name</label><input id="newRoomName" placeholder="Main Stage"></div><div class="field"><label for="newRoomSlug">Room code</label><input id="newRoomSlug" placeholder="main-stage"></div><button id="createRoomBtn">Create room</button></div></details>
         <div id="topStatus" class="status" role="status"></div>
       </section>
 
@@ -225,7 +221,6 @@
       $('pinField').classList.toggle('hidden', !owner);
       $('savePinBtn').classList.toggle('hidden', !owner);
       $('adminToggleBtn').classList.toggle('hidden', !owner);
-      $('ownerRoomTools').classList.toggle('hidden', !owner);
       $('roomHint').classList.toggle('hidden', !owner);
       $('ownerRecordingControls').classList.toggle('hidden', !owner);
       if (owner) {
@@ -532,20 +527,6 @@
       if ($('listenChannel').value) await listenerMedia.start({ roomSlug: currentRoom(), channelName: $('listenChannel').value });
       else await listenerMedia.stop();
       renderMediaButtons();
-    });
-    $('createRoomBtn').addEventListener('click', async () => {
-      const name = $('newRoomName').value.trim(), slug = $('newRoomSlug').value.trim();
-      if (!name) return status('Enter a room name');
-      try {
-        const room = await api('/api/rooms', { method: 'POST', body: JSON.stringify({ name, slug }) });
-        state.rooms.push(room);
-        $('roomSelect').add(new Option(room.name, room.slug));
-        $('roomSelect').value = room.slug;
-        renderRoomField();
-        $('newRoomName').value = ''; $('newRoomSlug').value = '';
-        $('ownerRoomTools').open = false;
-        await loadRoom(); status(`${room.name} created. Set a PIN before inviting the room team.`);
-      } catch (error) { status(error.message); }
     });
     window.addEventListener('beforeunload', () => { publisherMedia.dispose(); listenerMedia.dispose(); });
     api('/api/auth/login-options').then(options => {
