@@ -24,7 +24,6 @@
     button:disabled { opacity: .5; cursor: default; }
     .stack { display: grid; gap: 18px; }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 18px; }
-    .controls-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 18px; }
     .pane { min-width: 0; }
     .media-status { min-height: 26px; font-weight: 600; color: #234779; }
     .meter { height: 12px; background: #e4eaf3; border-radius: 999px; overflow: hidden; margin: 16px 0; }
@@ -47,12 +46,55 @@
     .scope.admin { background: #fde9d4; color: #8a4510; }
     .recording-state { font-weight: 650; margin: 14px 0 0; }
     .recording-state.live { color: #b3262e; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .live-menu { position: relative; }
+    .live-menu > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 9px 14px; border-radius: 8px; background: #2a4374; color: white; font-weight: 650; cursor: pointer; white-space: nowrap; }
+    .live-menu > summary::-webkit-details-marker { display: none; }
+    .live-menu > summary::after { content: '▾'; opacity: .8; }
+    .live-menu[open] > summary { background: #34528c; }
+    .live-menu .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #8da0c2; flex: none; }
+    .live-menu.recording .rec-dot { background: #ff4d55; box-shadow: 0 0 0 3px #ff4d5540; }
+    .live-menu-summary { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+    .live-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(560px, calc(100vw - 40px)); background: white; color: #16233b; border: 1px solid #dce2ec; border-radius: 14px; padding: 18px; box-shadow: 0 12px 40px #0b1a3540; z-index: 50; display: grid; gap: 16px; }
+    .live-panel h3 { font-size: .95rem; margin: 0 0 8px; }
+    .live-panel .recording-state { margin: 0; }
+    .header-actions, .live-menu, .live-menu > summary { min-width: 0; }
+    @media(max-width: 640px) {
+      header { flex-wrap: wrap; gap: 12px; }
+      .header-actions { width: 100%; }
+      .live-menu { flex: 1; }
+      .live-menu-summary { max-width: none; flex: 1; }
+      .live-panel { left: 0; right: auto; width: calc(100vw - 40px); }
+    }
     .hidden { display: none !important; }
-    @media(max-width: 900px) { .workspace, .controls-grid { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
+    @media(max-width: 900px) { .workspace { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
   </style>
 </head>
 <body>
-  <header><h1>Soundcast Studio</h1><button id="logoutBtn" class="secondary hidden">Sign out</button></header>
+  <header>
+    <h1>Soundcast Studio</h1>
+    <div class="header-actions">
+      <details id="liveMenu" class="live-menu hidden">
+        <summary><span class="rec-dot" aria-hidden="true"></span><span id="liveMenuSummary" class="live-menu-summary">Not recording</span></summary>
+        <div class="live-panel">
+          <section>
+            <h3>Recording</h3>
+            <p id="recordingState" class="recording-state" role="status">Not recording</p>
+            <div id="ownerRecordingControls" class="row hidden" style="margin-top:12px">
+              <button id="recordBtn">Start recording</button>
+              <div class="field"><label for="eventName">Event name</label><input id="eventName" maxlength="120" placeholder="Name this event any time"></div>
+              <button id="saveEventBtn" class="secondary">Save name</button>
+            </div>
+          </section>
+          <section>
+            <h3>Live channels</h3>
+            <div id="liveStats" class="live-grid" aria-live="polite" style="margin:0">Connecting to live status…</div>
+          </section>
+        </div>
+      </details>
+      <button id="logoutBtn" class="secondary hidden">Sign out</button>
+    </div>
+  </header>
   <main>
     <section id="loginView" class="card login stack">
       <div><h2>Join the studio</h2><p id="loginHint" class="hint">Use the room code and PIN your organizer gave you. No special link is needed.</p></div>
@@ -76,7 +118,6 @@
         <div id="topStatus" class="status" role="status"></div>
       </section>
 
-      <div class="controls-grid">
       <section class="card">
         <h2>Room team</h2>
         <div class="row">
@@ -85,18 +126,6 @@
         </div>
         <p class="hint">Enter your name and choose a language, then open the microphone. You can change language while live by stopping and starting again.</p>
       </section>
-
-      <section class="card">
-        <h2>Live room</h2>
-        <div id="liveStats" class="live-grid" aria-live="polite">Connecting to live status…</div>
-        <p id="recordingState" class="recording-state" role="status">Not recording</p>
-        <div id="ownerRecordingControls" class="row hidden" style="margin-top:12px">
-          <button id="recordBtn">Start recording</button>
-          <div class="field"><label for="eventName">Event name</label><input id="eventName" maxlength="120" placeholder="Name this event any time"></div>
-          <button id="saveEventBtn" class="secondary">Save name</button>
-        </div>
-      </section>
-      </div>
 
       <section class="card">
         <h2>Messages</h2>
@@ -174,6 +203,7 @@
       $('loginView').classList.add('hidden');
       $('studioView').classList.remove('hidden');
       $('logoutBtn').classList.remove('hidden');
+      $('liveMenu').classList.remove('hidden');
       const owner = auth.role === 'admin';
       $('pinField').classList.toggle('hidden', !owner);
       $('savePinBtn').classList.toggle('hidden', !owner);
@@ -244,6 +274,15 @@
         return item;
       }));
       if (!names.length) $('liveStats').textContent = 'Add a language to create the first channel.';
+      renderLiveMenuSummary();
+    }
+    // Header button: recording state, event name and total listeners at a glance.
+    function renderLiveMenuSummary() {
+      const recording = state.recording[currentRoom()] || {};
+      const listeners = Object.values(state.stats[currentRoom()] || {}).reduce((sum, counts) => sum + (counts.subscribers || 0), 0);
+      const parts = [recording.isRecording ? `Recording${recording.eventName ? ` · ${recording.eventName}` : ''}` : 'Not recording', `${listeners} listener${listeners === 1 ? '' : 's'}`];
+      $('liveMenuSummary').textContent = parts.join(' · ');
+      $('liveMenu').classList.toggle('recording', Boolean(recording.isRecording));
     }
     let eventNameDirty = false;
     function renderRecording() {
@@ -257,6 +296,7 @@
         ? `● Recording${name ? ` · ${name}` : ''}`
         : (recording.eventId ? `Not recording · last event: ${name}` : 'Not recording');
       if (!eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventId ? name : '';
+      renderLiveMenuSummary();
     }
     function chatLabel(message) {
       if (message.scope === 'room') return ['room', 'Everyone', `${message.senderName}: `];
@@ -314,6 +354,8 @@
       ws.onclose = () => { if (state.auth && state.ws === ws) setTimeout(connectLive, 3000); };
     }
     $('loginRole').addEventListener('change', renderLoginRole);
+    document.addEventListener('click', event => { if ($('liveMenu').open && !$('liveMenu').contains(event.target)) $('liveMenu').open = false; });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') $('liveMenu').open = false; });
     $('loginBtn').addEventListener('click', async () => {
       $('loginError').textContent = '';
       try {
