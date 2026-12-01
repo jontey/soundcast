@@ -104,6 +104,7 @@ export function initDatabase(dbPath = './soundcast.db') {
 function ensureColumns(database) {
   const additions = [
     ['rooms', 'room_pin_hash', 'TEXT'],
+    ['rooms', 'room_pin', 'TEXT'],
     ['recordings', 'event_id', 'INTEGER REFERENCES events(id)']
   ];
   for (const [table, column, definition] of additions) {

@@ -38,7 +38,22 @@
     .status { min-height: 1.3em; color: #24683c; }
     .live-grid { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
     .live-pill { padding: 9px 12px; border-radius: 8px; background: #e8edf8; font-size: .9rem; }
-    .messages { height: 220px; overflow: auto; background: #f7f9fc; border: 1px solid #dce2ec; border-radius: 8px; padding: 10px; font-size: .88rem; }
+    .messages { flex: 1; min-height: 0; overflow: auto; background: #f7f9fc; border: 1px solid #dce2ec; border-radius: 8px; padding: 10px; font-size: .88rem; }
+    .chat-toggle { gap: 8px; background: #2a4374; }
+    .chat-toggle[aria-expanded="true"] { background: #34528c; }
+    .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #ff4d55; color: white; font-size: .75rem; display: inline-flex; align-items: center; justify-content: center; }
+    .chat-sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; background: white; border-left: 1px solid #dce2ec; box-shadow: -8px 0 30px #0b1a3526; z-index: 40; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+    .chat-sidebar-header { display: flex; align-items: center; justify-content: space-between; }
+    .chat-sidebar-header h2 { margin: 0; }
+    .chat-close { min-height: 36px; padding: 6px 12px; }
+    .chat-composer { display: grid; gap: 8px; }
+    .chat-composer .send-row { display: flex; gap: 8px; }
+    .chat-composer .send-row input { flex: 1; }
+    @media(min-width: 1100px) { body.chat-open { padding-right: 380px; } }
+    @media(max-width: 640px) { .chat-sidebar { width: 100vw; } }
+    #studioView.owner #micCard { display: none; }
+    #studioView.owner .workspace { grid-template-columns: 1fr; }
+    #studioView.owner #roomCard { order: -1; }
     .message-line { padding: 3px 0; line-height: 1.35; }
     .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
     .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: #e8edf8; color: #19345d; }
@@ -47,7 +62,7 @@
     .recording-state { font-weight: 650; margin: 14px 0 0; }
     .recording-state.live { color: #b3262e; }
     .header-actions { display: flex; align-items: center; gap: 10px; }
-    .live-menu { position: relative; }
+    .live-menu { position: relative; margin: 0; }
     .live-menu > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 9px 14px; border-radius: 8px; background: #2a4374; color: white; font-weight: 650; cursor: pointer; white-space: nowrap; }
     .live-menu > summary::-webkit-details-marker { display: none; }
     .live-menu > summary::after { content: '▾'; opacity: .8; }
@@ -94,6 +109,7 @@
           </section>
         </div>
       </details>
+      <button id="chatToggle" class="chat-toggle hidden" type="button" aria-controls="chatSidebar" aria-expanded="false">Messages<span id="chatBadge" class="badge hidden">0</span></button>
       <button id="logoutBtn" class="secondary hidden">Sign out</button>
     </div>
   </header>
@@ -107,46 +123,18 @@
     </form>
 
     <div id="studioView" class="stack hidden">
-      <section class="card">
-        <div class="row">
-          <div id="roomField" class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
-          <div class="field" id="pinField"><label for="roomPin">Room PIN for co-hosts</label><input id="roomPin" type="password" placeholder="At least 6 characters"></div>
-          <button id="savePinBtn">Set room PIN</button>
-          <a id="adminToggleBtn" class="button secondary" href="/admin" target="_blank" rel="noopener">Advanced admin</a>
-        </div>
-        <p id="roomHint" class="hint">Everyone with this room PIN can enter a broadcast name and help manage this room. Share it privately.</p>
-        <details><summary>Available languages</summary><p class="hint">Add or remove the languages this room can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="roomLanguages">Languages</label><textarea id="roomLanguages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
-        <details id="ownerRoomTools"><summary>Create another room</summary><div class="row" style="margin-top:12px"><div class="field"><label for="newRoomName">Room name</label><input id="newRoomName" placeholder="Main Stage"></div><div class="field"><label for="newRoomSlug">Room code</label><input id="newRoomSlug" placeholder="main-stage"></div><button id="createRoomBtn">Create room</button></div></details>
-        <div id="topStatus" class="status" role="status"></div>
-      </section>
-
-      <section class="card">
-        <h2>Room team</h2>
-        <div class="row">
-          <div class="field"><label for="broadcastName">Broadcast as</label><input id="broadcastName" maxlength="80" placeholder="Your name" autocomplete="name"></div>
-          <div class="field"><label for="broadcastChannel">Broadcast channel</label><select id="broadcastChannel"></select></div>
-        </div>
-        <p class="hint">Enter your name and choose a language, then open the microphone. You can change language while live by stopping and starting again.</p>
-      </section>
-
-      <section class="card">
-        <h2>Messages</h2>
-        <div class="row">
-          <div class="field" style="flex:0 1 260px"><label for="chatTarget">To</label><select id="chatTarget"></select></div>
-          <div class="field" style="flex:3"><label for="chatText">Message</label><input id="chatText" maxlength="1000" placeholder="Check your microphone…"></div>
-          <button id="sendChatBtn">Send</button>
-        </div>
-        <div id="chatMessages" class="messages" aria-live="polite" style="margin-top:14px"></div>
-      </section>
-
       <div class="workspace">
-        <section class="card pane">
+        <section id="micCard" class="card pane">
           <h2>Microphone</h2>
-          <p id="micStatus" class="media-status" role="status">Choose your name to broadcast.</p>
+          <div class="row">
+            <div class="field"><label for="broadcastName">Broadcast as</label><input id="broadcastName" maxlength="80" placeholder="Your name" autocomplete="name"></div>
+            <div class="field"><label for="broadcastChannel">Language</label><select id="broadcastChannel"></select></div>
+          </div>
+          <p id="micStatus" class="media-status" role="status" style="margin-top:14px">Choose your name to broadcast.</p>
           <div class="field"><label for="micDevice">Microphone</label><select id="micDevice"><option value="">Default microphone</option></select></div>
           <div class="meter" aria-label="Microphone level"><span id="micLevel"></span></div>
           <div class="media-actions"><button id="startBroadcastBtn">Start broadcast</button><button id="stopBroadcastBtn" class="secondary" disabled>Stop broadcast</button><button id="muteBroadcastBtn" class="secondary" disabled>Mute microphone</button></div>
-          <p class="hint"><span id="micListenerCount">0 listeners</span> on this channel. Other publishers can broadcast to the same channel.</p>
+          <p class="hint"><span id="micListenerCount">0 listeners</span> on this channel. To change language while live, stop and start again.</p>
         </section>
         <section class="card pane">
           <h2>Listen</h2>
@@ -157,7 +145,30 @@
           <p class="hint"><span id="monitorTrackCount">0 audio streams</span>. Use headphones when monitoring your own broadcast.</p>
         </section>
       </div>
+
+      <section id="roomCard" class="card">
+        <div class="row">
+          <div id="roomField" class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
+          <div class="field" id="pinField"><label for="roomPin">Room PIN for co-hosts</label><input id="roomPin" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
+          <button id="savePinBtn">Set room PIN</button>
+          <a id="adminToggleBtn" class="button secondary" href="/admin" target="_blank" rel="noopener">Advanced admin</a>
+        </div>
+        <p id="roomHint" class="hint">Everyone with this room PIN can enter a broadcast name and help manage this room. Share it privately.</p>
+        <details><summary>Available languages</summary><p class="hint">Add or remove the languages this room can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="roomLanguages">Languages</label><textarea id="roomLanguages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
+        <details id="ownerRoomTools"><summary>Create another room</summary><div class="row" style="margin-top:12px"><div class="field"><label for="newRoomName">Room name</label><input id="newRoomName" placeholder="Main Stage"></div><div class="field"><label for="newRoomSlug">Room code</label><input id="newRoomSlug" placeholder="main-stage"></div><button id="createRoomBtn">Create room</button></div></details>
+        <div id="topStatus" class="status" role="status"></div>
+      </section>
+
     </div>
+
+    <aside id="chatSidebar" class="chat-sidebar hidden" aria-label="Messages">
+      <div class="chat-sidebar-header"><h2>Messages</h2><button id="chatClose" class="secondary chat-close" type="button">Close</button></div>
+      <div id="chatMessages" class="messages" aria-live="polite"></div>
+      <div class="chat-composer">
+        <div class="field"><label for="chatTarget">To</label><select id="chatTarget"></select></div>
+        <div class="send-row"><input id="chatText" maxlength="1000" placeholder="Type a message…" aria-label="Message"><button id="sendChatBtn">Send</button></div>
+      </div>
+    </aside>
   </main>
   <script src="/js/bundles/mediasoup-client.js"></script>
   <script src="/js/signaling.js"></script>
@@ -206,7 +217,11 @@
       $('studioView').classList.remove('hidden');
       $('logoutBtn').classList.remove('hidden');
       $('liveMenu').classList.remove('hidden');
+      $('chatToggle').classList.remove('hidden');
       const owner = auth.role === 'admin';
+      $('studioView').classList.toggle('owner', owner);
+      const savedChatOpen = localStorage.getItem('studioChatOpen');
+      setChatOpen(savedChatOpen === null ? window.matchMedia('(min-width: 1100px)').matches : savedChatOpen === 'true');
       $('pinField').classList.toggle('hidden', !owner);
       $('savePinBtn').classList.toggle('hidden', !owner);
       $('adminToggleBtn').classList.toggle('hidden', !owner);
@@ -238,6 +253,7 @@
       state.publishers = data.publishers;
       state.languages = languageData.languages;
       $('roomLanguages').value = state.languages.join(', ');
+      if (state.auth?.role === 'admin') loadRoomPin(slug);
       refreshTeamControls();
       eventNameDirty = false;
       requestChatHistory();
@@ -328,6 +344,22 @@
       state.chat.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
       renderChat();
     }
+    let chatOpen = false, unreadChat = 0;
+    function renderChatBadge() {
+      $('chatBadge').textContent = unreadChat > 99 ? '99+' : String(unreadChat);
+      $('chatBadge').classList.toggle('hidden', unreadChat === 0);
+    }
+    function setChatOpen(open) {
+      chatOpen = open;
+      $('chatSidebar').classList.toggle('hidden', !open);
+      document.body.classList.toggle('chat-open', open);
+      $('chatToggle').setAttribute('aria-expanded', String(open));
+      localStorage.setItem('studioChatOpen', String(open));
+      if (open) {
+        unreadChat = 0; renderChatBadge();
+        $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+      }
+    }
     function requestChatHistory() {
       state.chat = []; renderChat();
       if (state.ws?.readyState === WebSocket.OPEN && currentRoom()) state.ws.send(JSON.stringify({ type: 'room-chat-history-request', data: { roomSlug: currentRoom() } }));
@@ -351,7 +383,10 @@
         if (message.type === 'room-chat-history' && message.data.roomSlug === currentRoom()) {
           state.chat = []; addChat([...(message.data.messages || []), ...(message.data.publisherMessages || [])]);
         }
-        if ((message.type === 'room-chat-message' || message.type === 'publisher-chat-message') && message.data.roomSlug === currentRoom()) addChat([message.data]);
+        if ((message.type === 'room-chat-message' || message.type === 'publisher-chat-message') && message.data.roomSlug === currentRoom()) {
+          addChat([message.data]);
+          if (!chatOpen) { unreadChat++; renderChatBadge(); }
+        }
       };
       ws.onclose = () => { if (state.auth && state.ws === ws) setTimeout(connectLive, 3000); };
     }
@@ -392,6 +427,8 @@
       $('chatText').value = '';
     }
     $('sendChatBtn').addEventListener('click', sendChat);
+    $('chatToggle').addEventListener('click', () => { setChatOpen(!chatOpen); if (chatOpen) $('chatText').focus(); });
+    $('chatClose').addEventListener('click', () => setChatOpen(false));
     $('chatText').addEventListener('keydown', event => { if (event.key === 'Enter') sendChat(); });
     $('eventName').addEventListener('input', () => { eventNameDirty = true; });
     $('recordBtn').addEventListener('click', async () => {
@@ -428,8 +465,17 @@
     }
     $('saveEventBtn').addEventListener('click', saveEventName);
     $('eventName').addEventListener('keydown', event => { if (event.key === 'Enter') saveEventName(); });
+    async function loadRoomPin(slug) {
+      try {
+        const access = await api(`/api/rooms/${encodeURIComponent(slug)}/access`);
+        if (slug !== currentRoom()) return;
+        $('roomPin').value = access.pin || '';
+        $('roomPin').placeholder = access.pin ? 'At least 6 characters'
+          : access.pinSet ? 'Set before PINs were viewable. Save it again to show it.' : 'No PIN yet. At least 6 characters';
+      } catch (error) { status(error.message); }
+    }
     $('savePinBtn').addEventListener('click', async () => {
-      try { await api(`/api/rooms/${encodeURIComponent(currentRoom())}/access`, { method: 'PUT', body: JSON.stringify({ pin: $('roomPin').value }) }); $('roomPin').value = ''; status('Room PIN saved'); }
+      try { await api(`/api/rooms/${encodeURIComponent(currentRoom())}/access`, { method: 'PUT', body: JSON.stringify({ pin: $('roomPin').value }) }); await loadRoomPin(currentRoom()); status('Room PIN saved. Co-hosts signed in with the old PIN were signed out.'); }
       catch (error) { status(error.message); }
     });
     $('saveLanguagesBtn').addEventListener('click', async () => {

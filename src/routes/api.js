@@ -1,4 +1,4 @@
-import { createRoom, getRoomBySlug, updateRoom, listAllRooms, deleteRoom, setRoomPin, getRoomLanguages, setRoomLanguages } from '../db/models/room.js';
+import { createRoom, getRoomBySlug, updateRoom, listAllRooms, deleteRoom, setRoomPin, getRoomPin, getRoomLanguages, setRoomLanguages } from '../db/models/room.js';
 import { authorizeRoomApi, revokeRoomSessions, currentSession, requireAdmin } from '../auth.js';
 import { createPublisher, listPublishersByRoom, deletePublisher, getPublisherById, updatePublisher } from '../db/models/publisher.js';
 import { startRecording, stopRecording, getRecordingStatus, isRecording } from '../recording/recorder.js';
@@ -14,6 +14,13 @@ export async function registerApiRoutes(fastify) {
   // GET /api/config - Get public configuration
   fastify.get('/api/config', async (request, reply) => {
     return {};
+  });
+
+  // Owner only: authorizeRoomApi refuses /access paths for room sessions.
+  fastify.get('/api/rooms/:room_slug/access', async (request, reply) => {
+    const access = getRoomPin(request.params.room_slug);
+    if (!access) return reply.code(404).send({ message: 'Room not found' });
+    return access;
   });
 
   fastify.put('/api/rooms/:room_slug/access', async (request, reply) => {

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     name TEXT NOT NULL UNIQUE,
     slug TEXT NOT NULL UNIQUE, -- URL-friendly identifier
     room_pin_hash TEXT,
+    room_pin TEXT,                               -- Shared co-host PIN, readable so the owner can see it
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -146,9 +146,19 @@ export function listAllRooms() {
 export function setRoomPin(slug, pin) {
   const room = getRoomBySlug(slug);
   if (!room) return false;
-  getDatabase().prepare('UPDATE rooms SET room_pin_hash = ? WHERE id = ?')
-    .run(bcrypt.hashSync(pin, 10), room.id);
+  getDatabase().prepare('UPDATE rooms SET room_pin_hash = ?, room_pin = ? WHERE id = ?')
+    .run(bcrypt.hashSync(pin, 10), pin, room.id);
   return true;
+}
+
+/**
+ * Co-host PIN for the owner to view. Rooms whose PIN was set before it was kept
+ * readable report pinSet without a pin.
+ */
+export function getRoomPin(slug) {
+  const row = getDatabase().prepare('SELECT room_pin_hash, room_pin FROM rooms WHERE slug = ?').get(slug);
+  if (!row) return null;
+  return { pin: row.room_pin || null, pinSet: Boolean(row.room_pin_hash) };
 }
 
 export function verifyRoomPin(slug, pin) {
