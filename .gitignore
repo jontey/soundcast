@@ -30,3 +30,7 @@ __pycache__
 .codesearch.db/
 .cortexkit/
 graphify-out/
+
+# Translation guide: venue values and build output
+docs/guide/site.local.json
+docs/guide/out/
