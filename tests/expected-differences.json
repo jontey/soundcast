@@ -1,0 +1,544 @@
+{
+  "_comment": "Differences between the room-era build (old) and the single-room build (new) that are intended. Each entry pins the old and new observation; tests/diff.mjs fails on any difference not listed here. Keys may use * as a wildcard.",
+  "differences": [
+    {
+      "key": "broadcast.listenUnknownChannel.reply",
+      "reason": "Intended: /ws listening is only for a configured or live channel (brief, WebSockets); the room-era SFU auto-created any channel id.",
+      "old": "waiting-for-publisher",
+      "new": "Unknown channel"
+    },
+    {
+      "key": "broadcast.studioUpdateTypes",
+      "reason": "Intended: rooms removed; /ws/studio sends one recording-status instead of the per-room recording-stats map.",
+      "old": [
+        "channel-stats",
+        "channel-update",
+        "recording-stats"
+      ],
+      "new": [
+        "channel-stats",
+        "channel-update",
+        "recording-status"
+      ]
+    },
+    {
+      "key": "chat.history.type",
+      "reason": "Intended: rooms removed; room-chat-history became chat-history.",
+      "old": "room-chat-history",
+      "new": "chat-history"
+    },
+    {
+      "key": "chat.message.sender",
+      "reason": "Intended: rooms removed; the team-wide chat scope 'room' is now 'everyone'.",
+      "old": {
+        "senderName": "Ana",
+        "scope": "room"
+      },
+      "new": {
+        "senderName": "Ana",
+        "scope": "everyone"
+      }
+    },
+    {
+      "key": "chat.message.shape",
+      "reason": "Intended: rooms and publisher-private chat removed, so roomSlug and senderPublisherId are gone.",
+      "old": {
+        "id": "string",
+        "roomSlug": "string",
+        "scope": "string",
+        "sender": "string",
+        "senderName": "string",
+        "senderPublisherId": "null",
+        "text": "string",
+        "timestamp": "string"
+      },
+      "new": {
+        "id": "string",
+        "scope": "string",
+        "sender": "string",
+        "senderName": "string",
+        "text": "string",
+        "timestamp": "string"
+      }
+    },
+    {
+      "key": "chat.message.type",
+      "reason": "Intended: rooms removed; room-chat-message became chat-message.",
+      "old": "room-chat-message",
+      "new": "chat-message"
+    },
+    {
+      "key": "languages.listenConfig.shape",
+      "reason": "Intended: rooms removed; /ws/listen config no longer carries roomSlug.",
+      "old": {
+        "data": {
+          "channels": [
+            "string"
+          ],
+          "iceServers": [],
+          "roomSlug": "string"
+        },
+        "type": "string"
+      },
+      "new": {
+        "data": {
+          "channels": [
+            "string"
+          ],
+          "iceServers": []
+        },
+        "type": "string"
+      }
+    },
+    {
+      "key": "malformed-ws-frame.noData.reply",
+      "reason": "Intended: a malformed /ws frame no longer crashes the server. The new build answers with an error; the old build died on the null-data frame, so it never answered that one or the later ones.",
+      "old": "server down",
+      "new": [
+        "error"
+      ]
+    },
+    {
+      "key": "malformed-ws-frame.nullData.reply",
+      "reason": "Intended: a malformed /ws frame no longer crashes the server. The new build answers with an error; the old build died on the null-data frame, so it never answered that one or the later ones.",
+      "old": [],
+      "new": [
+        "error"
+      ]
+    },
+    {
+      "key": "malformed-ws-frame.numberData.reply",
+      "reason": "Intended: a malformed /ws frame no longer crashes the server. The new build answers with an error; the old build died on the null-data frame, so it never answered that one or the later ones.",
+      "old": "server down",
+      "new": [
+        "error"
+      ]
+    },
+    {
+      "key": "malformed-ws-frame.serverAlive",
+      "reason": "Intended: a malformed /ws frame no longer crashes the server (the old build dies on {action:'create-listener-transport', data:null}).",
+      "old": false,
+      "new": true
+    },
+    {
+      "key": "owner-sign-in.me.body",
+      "reason": "Intended: rooms removed; /api/auth/me no longer returns roomSlug.",
+      "old": {
+        "role": "admin",
+        "roomSlug": null
+      },
+      "new": {
+        "role": "admin"
+      }
+    },
+    {
+      "key": "pages.status.admin",
+      "reason": "Intended: /admin removed.",
+      "old": 401,
+      "new": 404
+    },
+    {
+      "key": "pages.status.listenV2",
+      "reason": "Intended: /listen-v2 removed.",
+      "old": 503,
+      "new": 404
+    },
+    {
+      "key": "pages.status.roomListen",
+      "reason": "Intended: /room/:slug/* URLs removed.",
+      "old": 200,
+      "new": 404
+    },
+    {
+      "key": "pages.status.roomPublish",
+      "reason": "Intended: /room/:slug/* URLs and the token publisher page removed.",
+      "old": 200,
+      "new": 404
+    },
+    {
+      "key": "pages.status.root",
+      "reason": "Intended: the listener page is served at / (the old build redirected / to /room/main/listen).",
+      "old": 302,
+      "new": 200
+    },
+    {
+      "key": "publishers.ownerCreate.shape",
+      "reason": "Intended: join tokens and rooms removed (no join_token, no room_slug); the flat API returns created_at.",
+      "old": {
+        "channel_name": "string",
+        "id": "number",
+        "join_token": "string",
+        "name": "string",
+        "room_slug": "string"
+      },
+      "new": {
+        "channel_name": "string",
+        "created_at": "string",
+        "id": "number",
+        "name": "string"
+      }
+    },
+    {
+      "key": "publishers.teamCreate.shape",
+      "reason": "Intended: rooms removed (no room_slug); the flat API returns created_at.",
+      "old": {
+        "channel_name": "string",
+        "id": "number",
+        "name": "string",
+        "room_slug": "string"
+      },
+      "new": {
+        "channel_name": "string",
+        "created_at": "string",
+        "id": "number",
+        "name": "string"
+      }
+    },
+    {
+      "key": "recording.db.segmentColumns",
+      "reason": "Intended: rooms removed; transcript tables lost room_id.",
+      "old": [
+        "channel_name",
+        "confidence_score",
+        "created_at",
+        "id",
+        "language",
+        "producer_id",
+        "publisher_id",
+        "room_id",
+        "segment_file",
+        "session_id",
+        "stream_id",
+        "text_content",
+        "timestamp_end_ms",
+        "timestamp_start_ms"
+      ],
+      "new": [
+        "channel_name",
+        "confidence_score",
+        "created_at",
+        "id",
+        "language",
+        "producer_id",
+        "publisher_id",
+        "segment_file",
+        "session_id",
+        "stream_id",
+        "text_content",
+        "timestamp_end_ms",
+        "timestamp_start_ms"
+      ]
+    },
+    {
+      "key": "recording.start.keys",
+      "reason": "Intended: event names now live on recordings.event_name, so there is no eventId.",
+      "old": [
+        "eventId",
+        "eventName",
+        "folderName",
+        "message",
+        "recordingId",
+        "recovered",
+        "sidecarCapacity",
+        "sidecarInstanceCount",
+        "sidecarMode",
+        "sidecarOverflow",
+        "startedAt",
+        "trackCount",
+        "tracks",
+        "transcriptionActive",
+        "transcriptionSessionId"
+      ],
+      "new": [
+        "eventName",
+        "folderName",
+        "message",
+        "recordingId",
+        "recovered",
+        "sidecarCapacity",
+        "sidecarInstanceCount",
+        "sidecarMode",
+        "sidecarOverflow",
+        "startedAt",
+        "trackCount",
+        "tracks",
+        "transcriptionActive",
+        "transcriptionSessionId"
+      ]
+    },
+    {
+      "key": "recording.status.keys",
+      "reason": "Intended: event names now live on recordings.event_name, so there is no eventId.",
+      "old": [
+        "eventId",
+        "eventName",
+        "folderName",
+        "isRecording",
+        "modelName",
+        "recordingId",
+        "recovered",
+        "sidecarCapacity",
+        "sidecarInstanceCount",
+        "sidecarMode",
+        "sidecarOverflow",
+        "startedAt",
+        "trackCount",
+        "tracks",
+        "transcriptionActive",
+        "transcriptionSessionId"
+      ],
+      "new": [
+        "eventName",
+        "folderName",
+        "isRecording",
+        "modelName",
+        "recordingId",
+        "recovered",
+        "sidecarCapacity",
+        "sidecarInstanceCount",
+        "sidecarMode",
+        "sidecarOverflow",
+        "startedAt",
+        "trackCount",
+        "tracks",
+        "transcriptionActive",
+        "transcriptionSessionId"
+      ]
+    },
+    {
+      "key": "remove-language-with-idle-publisher.languagesAfter",
+      "reason": "Intended: removing a language deletes its idle publishers, so the removal goes through.",
+      "old": {
+        "languages": [
+          "English",
+          "Malay"
+        ]
+      },
+      "new": {
+        "languages": [
+          "English"
+        ]
+      }
+    },
+    {
+      "key": "remove-language-with-idle-publisher.publishersAfter",
+      "reason": "Intended: removing a language deletes its idle publishers.",
+      "old": [
+        "Ana",
+        "Siti"
+      ],
+      "new": [
+        "Ana"
+      ]
+    },
+    {
+      "key": "remove-language-with-idle-publisher.removeMalay.status",
+      "reason": "Intended: removing a language deletes its idle publishers (the old build refused with 409 while any publisher used it).",
+      "old": 409,
+      "new": 200
+    },
+    {
+      "key": "rename.rename.keys",
+      "reason": "Intended: event names now live on recordings.event_name; rename is PUT /api/recordings/:id and returns {id, eventName, maxLength}.",
+      "old": [
+        "id",
+        "maxLength",
+        "name",
+        "updatedAt"
+      ],
+      "new": [
+        "eventName",
+        "id",
+        "maxLength"
+      ]
+    },
+    {
+      "key": "sign-out-closes-sockets.logout.ownerStudioSocketCloseCode",
+      "reason": "Intended: signing out closes that session's sockets (1008).",
+      "old": null,
+      "new": 1008
+    },
+    {
+      "key": "sign-out-closes-sockets.pinChange.teamPublisherSocketCloseCode",
+      "reason": "Intended: changing the PIN closes team sessions' sockets, including a live broadcast's /ws (1008).",
+      "old": null,
+      "new": 1008
+    },
+    {
+      "key": "sign-out-closes-sockets.pinChange.teamStudioSocketCloseCode",
+      "reason": "Intended: changing the PIN closes team sessions' sockets (1008).",
+      "old": null,
+      "new": 1008
+    },
+    {
+      "key": "stop.list.itemKeys",
+      "reason": "Intended: event names now live on recordings.event_name, so there is no eventId.",
+      "old": [
+        "eventId",
+        "eventName",
+        "folderName",
+        "id",
+        "startedAt",
+        "status",
+        "stoppedAt"
+      ],
+      "new": [
+        "eventName",
+        "folderName",
+        "id",
+        "startedAt",
+        "status",
+        "stoppedAt"
+      ]
+    },
+    {
+      "key": "stop.sessions.itemKeys",
+      "reason": "Intended: rooms removed; transcription sessions lost roomId.",
+      "old": [
+        "errorMessage",
+        "eventName",
+        "id",
+        "modelName",
+        "recordingId",
+        "roomId",
+        "startedAt",
+        "status",
+        "stoppedAt"
+      ],
+      "new": [
+        "errorMessage",
+        "eventName",
+        "id",
+        "modelName",
+        "recordingId",
+        "startedAt",
+        "status",
+        "stoppedAt"
+      ]
+    },
+    {
+      "key": "stop.stop.keys",
+      "reason": "Intended: event names now live on recordings.event_name, so there is no eventId.",
+      "old": [
+        "eventId",
+        "eventName",
+        "folderName",
+        "message",
+        "recordingId",
+        "recovered",
+        "startedAt",
+        "stoppedAt",
+        "trackCount",
+        "transcription"
+      ],
+      "new": [
+        "eventName",
+        "folderName",
+        "message",
+        "recordingId",
+        "recovered",
+        "startedAt",
+        "stoppedAt",
+        "trackCount",
+        "transcription"
+      ]
+    },
+    {
+      "key": "stop.teamRestartChannel.status",
+      "reason": "Intended: transcription stop and restart are owner-only.",
+      "old": 404,
+      "new": 401
+    },
+    {
+      "key": "stop.teamStopTranscription.status",
+      "reason": "Intended: transcription stop and restart are owner-only.",
+      "old": 200,
+      "new": 401
+    },
+    {
+      "key": "studio-feed.owner.initialRecordingStatus.shape",
+      "reason": "Intended: rooms removed; the status is now the recording-status message itself (so it carries `type`) rather than an entry of the per-room recording-stats map. Same status fields otherwise.",
+      "old": {
+        "eventName": "null",
+        "isRecording": "boolean",
+        "modelName": "null",
+        "sidecarCapacity": "null",
+        "sidecarInstanceCount": "number",
+        "sidecarMode": "null",
+        "sidecarOverflow": "boolean",
+        "transcriptionActive": "boolean",
+        "transcriptionSessionId": "null"
+      },
+      "new": {
+        "eventName": "null",
+        "isRecording": "boolean",
+        "modelName": "null",
+        "sidecarCapacity": "null",
+        "sidecarInstanceCount": "number",
+        "sidecarMode": "null",
+        "sidecarOverflow": "boolean",
+        "transcriptionActive": "boolean",
+        "transcriptionSessionId": "null",
+        "type": "string"
+      }
+    },
+    {
+      "key": "studio-feed.owner.initialTypes",
+      "reason": "Intended: rooms removed; /ws/studio sends one recording-status instead of the per-room recording-stats map.",
+      "old": [
+        "channel-stats",
+        "recording-stats"
+      ],
+      "new": [
+        "channel-stats",
+        "recording-status"
+      ]
+    },
+    {
+      "key": "studio-feed.team.initialTypes",
+      "reason": "Intended: rooms removed; /ws/studio sends one recording-status instead of the per-room recording-stats map.",
+      "old": [
+        "channel-stats",
+        "recording-stats"
+      ],
+      "new": [
+        "channel-stats",
+        "recording-status"
+      ]
+    },
+    {
+      "key": "team-pin.teamGetAccess.status",
+      "reason": "Follows from removing room-scoped auth: owner-only routes use requireAdmin (401 'Owner sign in required') where the room guard answered 403. Confirmed by the owner: 401 is intended.",
+      "old": 403,
+      "new": 401
+    },
+    {
+      "key": "team-pin.teamLogin.body",
+      "reason": "Intended: the team signs in with the PIN in settings (role 'team') instead of a room session (role 'room' + roomSlug).",
+      "old": {
+        "role": "room",
+        "roomSlug": "main"
+      },
+      "new": {
+        "role": "team"
+      }
+    },
+    {
+      "key": "team-pin.teamMe.body",
+      "reason": "Intended: the team signs in with the PIN in settings (role 'team') instead of a room session (role 'room' + roomSlug).",
+      "old": {
+        "role": "room",
+        "roomSlug": "main"
+      },
+      "new": {
+        "role": "team"
+      }
+    },
+    {
+      "key": "team-pin.teamSetPin.status",
+      "reason": "Follows from removing room-scoped auth: owner-only routes use requireAdmin (401 'Owner sign in required') where the room guard answered 403. Confirmed by the owner: 401 is intended.",
+      "old": 403,
+      "new": 401
+    }
+  ]
+}

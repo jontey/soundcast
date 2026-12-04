@@ -49,6 +49,16 @@ Use HTTPS when people sign in over a network outside a trusted local setup.
 
 Databases from the multi-room versions are upgraded automatically on first start: the
 `main` room's PIN and languages carry over, and event names move onto recordings.
+Stop any recording before upgrading, and rehearse on a copy first with
+`scripts/rehearse-upgrade.mjs` (see [docs/air-gapped-deployment.md](docs/air-gapped-deployment.md#upgrading-an-existing-install)).
+
+## Tests
+
+- `npm test` runs the end-to-end suite against this build. It uses a stand-in transcription
+  engine; `SC_ASR=real npm test` uses the real sidecar (run this before a release).
+- `npm run test:diff` runs the same scenarios against an older checkout (`SC_OLD_BUILD`) and
+  fails on any difference not listed in `tests/expected-differences.json`.
+- `tests/load/` has a listener load test; see its README.
 
 ## Primary Endpoints
 

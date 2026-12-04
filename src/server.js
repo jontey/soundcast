@@ -13,7 +13,7 @@ import { initDatabase } from './db/database.js';
 import { registerApiRoutes, recordingStatusWithTranscription } from './routes/api.js';
 import { getPublisherById } from './db/models/publisher.js';
 import { getChannels } from './db/models/settings.js';
-import { initRecorder, recoverRecordingSessions, isRecording, addProducerToRecording, removeProducerFromRecording, getRecordingStatus, waitForRecordingFinalization } from './recording/recorder.js';
+import { initRecorder, recoverRecordingSessions, isRecording, addProducerToRecording, removeProducerFromRecording, getRecordingStatus, waitForRecordingFinalization, suspendRecordingForShutdown } from './recording/recorder.js';
 import TranscriptionRuntime from './transcription/runtime.js';
 import { registerAuthRoutes, currentSession, isSessionActive, bindSocketToSession } from './auth.js';
 
@@ -1293,6 +1293,12 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     fastify.log.info({ signal }, 'Shutting down server');
+    // Finish and merge every track first, while publishers are still connected.
+    try {
+      await suspendRecordingForShutdown();
+    } catch (error) {
+      fastify.log.warn({ err: error }, 'Failed finishing recording tracks before shutdown');
+    }
     try {
       if (httpsServer) {
         await httpsServer.close();

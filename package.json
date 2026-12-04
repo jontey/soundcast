@@ -7,6 +7,9 @@
     "bundle": "node src/bundle-mediasoup.js",
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=900000 tests/soundcast.test.mjs",
+    "test:diff": "node tests/diff.mjs",
+    "test:asr-experiment": "node tests/asr-experiment.mjs",
     "test:transcription": "node test/transcription/test-transcriber.js"
   },
   "dependencies": {

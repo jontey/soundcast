@@ -1,5 +1,6 @@
 import { spawn, execSync } from 'child_process';
 import fs from 'fs';
+import dgram from 'dgram';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPublisherById } from '../db/models/publisher.js';
@@ -20,8 +21,10 @@ const __dirname = path.dirname(__filename);
 
 // Configuration
 const RECORDING_DIR = process.env.RECORDING_DIR || path.join(process.cwd(), 'recordings');
-const RTP_PORT_MIN = parseInt(process.env.RECORDING_RTP_PORT_MIN || '50000');
-const RTP_PORT_MAX = parseInt(process.env.RECORDING_RTP_PORT_MAX || '50999');
+// Below the OS ephemeral ranges (Linux 32768+, macOS 49152+), so other apps' outgoing
+// sockets do not take these ports and silently cost a track.
+const RTP_PORT_MIN = parseInt(process.env.RECORDING_RTP_PORT_MIN || '30000');
+const RTP_PORT_MAX = parseInt(process.env.RECORDING_RTP_PORT_MAX || '30999');
 const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg';
 const RECORDING_SEGMENT_SECONDS = parseInt(process.env.RECORDING_SEGMENT_SECONDS || '5');
 const RECORDING_MERGE_ON_STOP = process.env.RECORDING_MERGE_ON_STOP !== 'false';
@@ -91,6 +94,25 @@ function atomicWriteJson(filePath, data) {
   const tmpPath = `${filePath}.tmp-${process.pid}`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2));
   fs.renameSync(tmpPath, filePath);
+}
+
+const FFMPEG_STOP_TIMEOUT_MS = 5000;
+
+/**
+ * Ask a child process to stop with SIGINT and wait until it has exited, force-killing it
+ * after timeoutMs. ChildProcess.killed only means a signal was sent, so exit state is
+ * read from exitCode/signalCode instead.
+ */
+async function stopProcess(proc, timeoutMs) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise(resolve => proc.once('exit', resolve));
+  proc.stdin?.end();
+  proc.kill('SIGINT');
+  const timedOut = await Promise.race([exited.then(() => false), new Promise(resolve => setTimeout(() => resolve(true), timeoutMs))]);
+  if (timedOut && proc.exitCode === null && proc.signalCode === null) {
+    proc.kill('SIGKILL');
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 1000))]);
+  }
 }
 
 function trackRecordingFinalization(label, operation) {
@@ -224,7 +246,16 @@ export function recoverRecordingSessions() {
  * Allocate a free UDP port for RTP
  * @returns {number} Available port
  */
-function allocatePort() {
+// True if a UDP socket can bind this port on 127.0.0.1 right now.
+function udpPortFree(port) {
+  return new Promise((resolve) => {
+    const socket = dgram.createSocket('udp4');
+    socket.once('error', () => { socket.close(); resolve(false); });
+    socket.bind(port, '127.0.0.1', () => socket.close(() => resolve(true)));
+  });
+}
+
+async function allocatePort() {
   // Reserve RTP/RTCP as a pair (port + 1) to avoid collisions between
   // concurrent FFmpeg inputs that may bind both sockets.
   const now = Date.now();
@@ -241,9 +272,16 @@ function allocatePort() {
       !coolingPorts.has(port) &&
       !coolingPorts.has(port + 1)
     ) {
+      // Reserve before probing so concurrent tracks never pick the same pair.
       usedPorts.add(port);
       usedPorts.add(port + 1);
-      return port;
+      if (await udpPortFree(port) && await udpPortFree(port + 1)) return port;
+      // Taken by another process: skip it for a while and try the next pair.
+      usedPorts.delete(port);
+      usedPorts.delete(port + 1);
+      coolingPorts.set(port, Date.now());
+      coolingPorts.set(port + 1, Date.now());
+      console.warn(`Recording RTP ports ${port}-${port + 1} are in use by another process, skipping`);
     }
   }
   throw new Error('No available RTP ports for recording');
@@ -361,7 +399,7 @@ class TrackRecorder {
   }
 
   async _startSegmentPath(producer) {
-    this.segmentRtpPort = allocatePort();
+    this.segmentRtpPort = await allocatePort();
 
     this.segmentPlainTransport = await router.createPlainTransport({
       listenIp: { ip: '127.0.0.1', announcedIp: null },
@@ -425,7 +463,7 @@ class TrackRecorder {
   }
 
   async _startPcmPath(producer) {
-    this.pcmRtpPort = allocatePort();
+    this.pcmRtpPort = await allocatePort();
 
     this.pcmPlainTransport = await router.createPlainTransport({
       listenIp: { ip: '127.0.0.1', announcedIp: null },
@@ -547,27 +585,9 @@ class TrackRecorder {
     const now = new Date().toISOString();
 
     // Stop PCM FFmpeg first so the FIFO writer closes and the reader gets EOF.
-    if (this.ffmpegPcmProcess && !this.ffmpegPcmProcess.killed) {
-      this.ffmpegPcmProcess.stdin?.end();
-      this.ffmpegPcmProcess.kill('SIGINT');
-      await new Promise(resolve => setTimeout(resolve, 200));
-      if (!this.ffmpegPcmProcess.killed) {
-        this.ffmpegPcmProcess.kill('SIGKILL');
-      }
-    }
-
-    // Stop FFmpeg gracefully
-    if (this.ffmpegProcess && !this.ffmpegProcess.killed) {
-      this.ffmpegProcess.stdin?.end();
-      this.ffmpegProcess.kill('SIGINT');
-
-      // Give FFmpeg time to finalize the file (fast cleanup for reconnects)
-      await new Promise(resolve => setTimeout(resolve, 200));
-
-      if (!this.ffmpegProcess.killed) {
-        this.ffmpegProcess.kill('SIGKILL');
-      }
-    }
+    await stopProcess(this.ffmpegPcmProcess, FFMPEG_STOP_TIMEOUT_MS);
+    // Then the segment writer; merging waits until it has exited and closed its last segment.
+    await stopProcess(this.ffmpegProcess, FFMPEG_STOP_TIMEOUT_MS);
 
     // Clean up FIFO if it exists.
     if (this.fifoPath && fs.existsSync(this.fifoPath)) {
@@ -862,6 +882,24 @@ export async function removeProducerFromRecording(producerId) {
     persistSessionLock(session, 'recording');
 
     console.log(`Removed producer ${producerId} from recording ${path.basename(session.folderPath)}`);
+  });
+}
+
+/**
+ * Server shutdown: stop and merge every track so no audio is left unmerged, but keep the
+ * recording itself open (status and lock file) so it resumes when the server starts again.
+ */
+export async function suspendRecordingForShutdown() {
+  return trackRecordingFinalization('suspend recording for shutdown', async () => {
+    const session = activeRecording;
+    if (!session) return;
+    for (const trackRecorder of session.tracks.values()) {
+      await trackRecorder.stop();
+    }
+    session.tracks.clear();
+    writeMetadata(session);
+    persistSessionLock(session, 'recording');
+    console.log(`Suspended recording ${path.basename(session.folderPath)} for shutdown; it resumes on restart`);
   });
 }
 

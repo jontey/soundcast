@@ -77,6 +77,18 @@ No STUN/TURN servers are needed when all clients are on the same subnet.
 
 For clients across different subnets (but still local network), you may need a local TURN server.
 
+## Upgrading an Existing Install
+
+1. Stop any recording in the studio, then stop the server. A recording still running when the
+   old version stops may not resume after the upgrade.
+2. Back up the database and recordings folder, and rehearse the upgrade on a copy:
+   `node scripts/rehearse-upgrade.mjs --db <soundcast.db> --recordings <recordings dir> --work <scratch dir> --old-build <checkout of the current version>`.
+   It upgrades a copy, checks every recording and transcript carried over, and proves the backup
+   restores onto the old version. Your live files are only read.
+3. Start the new version. Databases from the multi-room versions upgrade on first start.
+4. If team members cannot sign in, set the team PIN in the studio: installs that never had a
+   room PIN start without one.
+
 ## Transferring to Air-Gapped System
 
 If your target environment has no internet:
@@ -123,6 +135,8 @@ ANNOUNCED_IP=192.168.1.100 node src/server.js
 | `DB_PATH` | `./soundcast.db` | SQLite database path |
 | `RTC_MIN_PORT` | `40000` | WebRTC UDP port range start |
 | `RTC_MAX_PORT` | `40100` | WebRTC UDP port range end |
+| `RECORDING_RTP_PORT_MIN` | `30000` | Local UDP ports the recorder uses (127.0.0.1 only; keep below 32768 so other apps' outgoing ports don't collide) |
+| `RECORDING_RTP_PORT_MAX` | `30999` | End of the recorder's port range |
 
 ## Troubleshooting
 

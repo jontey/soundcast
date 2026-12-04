@@ -98,6 +98,11 @@ function upgradeFromRooms(database, schema) {
     // recordings reads legacy_transcription_sessions_v2 above, so drop the legacy copies only now.
     for (const table of rebuilt) database.exec(`DROP TABLE legacy_${table}`);
 
+    // A session carries its recording's event name, as a rename in studio keeps them in step.
+    database.exec(`UPDATE transcription_sessions_v2
+      SET event_name = (SELECT r.event_name FROM recordings r WHERE r.id = transcription_sessions_v2.recording_id)
+      WHERE recording_id IN (SELECT id FROM recordings)`);
+
     for (const table of DROPPED_TABLES) database.exec(`DROP TABLE IF EXISTS ${table}`);
     try {
       database.exec('DROP TABLE IF EXISTS transcript_embeddings');
