@@ -17,6 +17,7 @@
       --green: #1f8a52;
       --amber: #8a5a10;
       --amber-bg: #fbf3e6;
+      --amber-mark: #d98516;
       --red: #b3262e;
       --live: #10203c;
       --radius: 16px;
@@ -154,7 +155,7 @@
     .meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: .85rem; color: var(--muted); margin-bottom: 8px; }
     .meter { height: 18px; border-radius: 999px; background: #e4eaf3; overflow: hidden; }
     .meter span { display: block; height: 100%; width: 0; background: var(--green); transition: width .08s linear; }
-    .meter.hot span { background: #d98516; }
+    .meter.hot span { background: var(--amber-mark); }
     .meter.clip span { background: var(--red); }
     .mic-line { margin: 8px 0 0; font-size: .85rem; color: var(--muted); }
     .mic-line button, .text-button { border: 0; background: transparent; color: var(--action); font-weight: 650; padding: 0; min-height: 32px; }
@@ -187,8 +188,8 @@
     .transcript-head, .cue, .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .transcript-editor { min-height: 220px; margin-top: 8px; font-size: 1.05rem; }
     .cue p { margin: 0; color: var(--muted); font-size: .92rem; }
-    .cue.on { background: #eef8f2; border-color: #cfe6d8; }
-    .cue.on p { color: var(--amber); font-weight: 650; }
+    .cue.on { background: var(--soft); border-color: #c9d5ee; }
+    .cue.on p { color: var(--navy); font-weight: 650; }
     .cue-audio { position: absolute; width: 1px; height: 1px; opacity: 0; }
     .board { display: grid; gap: 8px; }
     .channel {
@@ -207,7 +208,7 @@
     .channel .mark { width: 10px; height: 10px; border-radius: 50%; background: #b7c3d6; }
     .channel.live-row .mark { background: var(--green); }
     .channel.gap { background: var(--amber-bg); border-color: #f0e0c4; }
-    .channel.gap .mark { background: #d98516; }
+    .channel.gap .mark { background: var(--amber-mark); }
     .channel strong { display: block; font-size: 1rem; }
     .channel span { color: var(--muted); font-size: .9rem; }
     .channel em { font-style: normal; font-weight: 700; color: var(--ink); }
@@ -222,7 +223,7 @@
     .link-list { display: grid; gap: 8px; }
     .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .link-row a { color: var(--action); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .status { min-height: 1.2em; color: #24683c; margin: 0; }
+    .status { min-height: 1.2em; color: var(--green); margin: 0; }
     .field { display: flex; flex-direction: column; gap: 6px; flex: 1; }
     .inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
     .login { width: min(460px, calc(100% - 32px)); margin: 8vh auto; padding: 28px; display: grid; gap: 14px; }
@@ -251,8 +252,8 @@
     .message-line { padding: 3px 0; line-height: 1.35; }
     .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
     .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: var(--soft); }
-    .scope.everyone { background: #def3e6; color: #1d5e36; }
-    .scope.admin { background: #fde9d4; color: #8a4510; }
+    .scope.everyone { background: var(--soft); color: var(--navy); }
+    .scope.admin { background: #ece8f6; color: #47397a; }
     .send-row { display: flex; gap: 8px; }
     .send-row input { flex: 1; min-height: 48px; border: 1px solid #b9c4d6; border-radius: 10px; padding: 8px 12px; }
     .send-row button { min-height: 48px; border: 0; border-radius: 10px; background: var(--action); color: white; font-weight: 700; padding: 0 16px; }
