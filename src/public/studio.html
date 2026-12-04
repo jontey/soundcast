@@ -186,6 +186,7 @@
     .ghost { min-height: 42px; padding: 0 14px; background: var(--soft); color: var(--navy); }
     .transcript, .cue, .room { padding: 16px 18px; }
     .transcript-head, .cue, .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .transcript-head select { width: auto; min-width: 120px; }
     .transcript-editor { min-height: 220px; margin-top: 8px; font-size: 1.05rem; }
     .cue p { margin: 0; color: var(--muted); font-size: .92rem; }
     .cue.on { background: var(--soft); border-color: #c9d5ee; }
@@ -375,6 +376,7 @@
         <div class="transcript-head">
           <p id="transcriptStatus" class="kicker">Transcript</p>
           <span class="row-actions">
+            <select id="transcriptChannel" class="hidden" aria-label="Transcript language"></select>
             <button id="transcriptRestartBtn" class="restart hidden" type="button">Restart</button>
             <button id="transcriptStopBtn" class="ghost hidden" type="button">Stop transcription</button>
           </span>
@@ -439,7 +441,7 @@
       .observe(document.querySelector('header'));
     const state = {
       auth: null, publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [],
-      mediaStatus: '', listenStatus: '', boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
+      mediaStatus: '', listenStatus: '', cueChannel: null, boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
     };
     let micMuted = false;
     let silentSince = 0;
@@ -610,7 +612,7 @@
       $('cue').classList.toggle('on', state.cue);
       $('cueBtn').textContent = state.cue ? 'Stop hearing' : `Hear ${target || ''}`.trim();
       $('cueCopy').textContent = state.cue
-        ? `${target} in your headphones. Use headphones so the room does not hear it.`
+        ? `${state.cueChannel || target} in your headphones. Use headphones so the room does not hear it.`
         : (state.listenStatus && !listenerMedia.active ? state.listenStatus : 'Hear another language in your headphones.');
     }
     function renderBoard() {
@@ -663,6 +665,14 @@
       $('transcriptRestartBtn').disabled = restarting;
       $('transcriptRestartBtn').textContent = restarting ? 'Restarting…' : 'Restart';
       $('transcriptStopBtn').classList.toggle('hidden', !isOwner() || transcripts.selected?.status !== 'active');
+      // An earlier session can hold languages the board no longer lists; this is the only way to reach them.
+      const picker = $('transcriptChannel');
+      const showPicker = isOwner() && state.reviewingArchive && Boolean(transcripts.selected) && transcripts.channels.length > 1;
+      picker.classList.toggle('hidden', !showPicker);
+      if (showPicker) {
+        picker.replaceChildren(...transcripts.channels.map(name => new Option(name, name)));
+        picker.value = channel || '';
+      }
     }
     function listenerUrl(name) {
       const url = new URL('/', location.origin);
@@ -828,6 +838,8 @@
       if (savedName && !$('broadcastName').value) $('broadcastName').value = savedName;
       const [data, languageData] = await Promise.all([api('/api/publishers'), api('/api/languages')]);
       state.publishers = data.publishers;
+      state.activePublisherId = Number(localStorage.getItem('studioPublisherId')) || null;
+      if (!currentPublisher()) state.activePublisherId = null;
       state.languages = languageData.languages;
       $('languages').value = state.languages.join(', ');
       if (isOwner()) loadTeamPin();
@@ -931,8 +943,9 @@
       renderStage();
       stopPreview();
       try {
-        let pub = currentPublisher() || state.publishers.find(p => p.name === name && p.channel_name === channel_name);
-        if (pub) state.activePublisherId = pub.id;
+        // Reuse only the identity this browser used before. Matching by name would let a second person
+        // with the same name and language take over a live broadcast: the server replaces that publisher's audio.
+        let pub = currentPublisher();
         if (!pub) {
           pub = await api('/api/publishers', { method: 'POST', body: JSON.stringify({ name, channel_name }) });
           state.publishers.push(pub);
@@ -942,6 +955,7 @@
           Object.assign(currentPublisher(), pub);
         }
         localStorage.setItem('studioBroadcastName', name);
+        localStorage.setItem('studioPublisherId', String(pub.id));
         await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
         micMuted = false;
         silentSince = 0;
@@ -1119,6 +1133,8 @@
       state.boardChannel = name;
       state.reviewingArchive = false;
       renderBoard();
+      // Already monitoring: follow the owner to the channel they picked, so the cue tells the truth.
+      if (listenerMedia.active && state.cueChannel !== name) await hearChannel(name);
       renderCue();
       if (!transcripts.selected) await loadTranscripts();
       if (transcripts.selected) await openTranscriptChannel(name);
@@ -1248,22 +1264,24 @@
     });
     $('broadcastChannel').addEventListener('change', renderCue);
     $('broadcastName').addEventListener('change', () => localStorage.setItem('studioBroadcastName', $('broadcastName').value.trim()));
-    $('cueBtn').addEventListener('click', async () => {
+    async function hearChannel(channelName) {
       try {
-        if (listenerMedia.active) {
-          await listenerMedia.stop();
-          state.cue = false;
-          state.listenStatus = '';
-        } else {
-          const channelName = cueTarget();
-          if (!channelName) return;
-          await listenerMedia.start({ channelName });
-          state.cue = true;
-        }
+        if (listenerMedia.active) await listenerMedia.stop();
+        state.cue = false;
+        state.cueChannel = null;
+        state.listenStatus = '';
+        if (!channelName) return;
+        await listenerMedia.start({ channelName });
+        state.cue = true;
+        state.cueChannel = channelName;
       } catch (error) {
         state.cue = false;
+        state.cueChannel = null;
         state.listenStatus = error.message;
       }
+    }
+    $('cueBtn').addEventListener('click', async () => {
+      await hearChannel(listenerMedia.active ? null : cueTarget());
       renderCue();
     });
     $('transcriptSession').addEventListener('change', () => {
@@ -1275,6 +1293,7 @@
       state.boardChannel = null;
       loadTranscriptSession(sessionId);
     });
+    $('transcriptChannel').addEventListener('change', () => openTranscriptChannel($('transcriptChannel').value));
     $('transcriptPrevBtn').addEventListener('click', () => { transcripts.offset = Math.max(0, transcripts.offset - transcripts.limit); loadTranscripts(); });
     $('transcriptNextBtn').addEventListener('click', () => { transcripts.offset += transcripts.limit; loadTranscripts(); });
     $('transcriptRestartBtn').addEventListener('click', () => restartTranscriptChannel(transcripts.channelName));

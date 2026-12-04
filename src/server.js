@@ -1070,6 +1070,8 @@ async function registerMainWsRoutes(fastify) {
             notifyAdmins(leftChannel);
             notifyPublishersListenerCount(leftChannel);
           }
+          // The studio monitor waits for this before it switches or stops.
+          connection.send(JSON.stringify({ action: 'left-channel' }));
           break;
 
         default:
