@@ -58,7 +58,7 @@
           if (this.active && !this.stopping) {
             this.stopping = true;
             this.releaseLocal();
-            this.onStatus('Disconnected. Press Start broadcast to reconnect.');
+            this.onStatus('Disconnected. Press Go live to reconnect.');
           }
         };
 
@@ -81,7 +81,7 @@
         this.transport.on('connectionstatechange', (state) => {
           if ((state === 'failed' || state === 'closed') && !this.stopping) {
             this.stop().catch(() => {});
-            this.onStatus('Connection lost. Press Start broadcast to retry.');
+            this.onStatus('Connection lost. Press Go live to retry.');
           }
         });
         this.producer = await this.transport.produce({ track: this.stream.getAudioTracks()[0] });
