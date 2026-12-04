@@ -1,23 +1,22 @@
--- Soundcast Multi-Tenant Database Schema
+-- Soundcast Database Schema
 -- SQLite version
-
--- 2.1. Tenant Model
-CREATE TABLE IF NOT EXISTS tenants (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    api_key_hash TEXT NOT NULL, -- Hashed API key for tenant admin access
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
 
 -- 2.2. Room Model
 CREATE TABLE IF NOT EXISTS rooms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    tenant_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
+    name TEXT NOT NULL UNIQUE,
     slug TEXT NOT NULL UNIQUE, -- URL-friendly identifier
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-    UNIQUE (tenant_id, name)
+    room_pin_hash TEXT,
+    room_pin TEXT,                               -- Shared co-host PIN, readable so the owner can see it
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS room_languages (
+    room_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (room_id, name),
+    FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 );
 
 -- 2.3. Publisher Model (token-based authentication for broadcasters)
@@ -34,10 +33,23 @@ CREATE TABLE IF NOT EXISTS publishers (
     FOREIGN KEY (room_id) REFERENCES rooms(id)
 );
 
+-- 2.55. Events Model (named occasions that group recordings, renameable after recording starts)
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (room_id) REFERENCES rooms(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_room_id ON events(room_id);
+
 -- 2.6. Recordings Model (room-level recording sessions)
 CREATE TABLE IF NOT EXISTS recordings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     room_id INTEGER NOT NULL,
+    event_id INTEGER REFERENCES events(id),     -- Added by ensureColumns on older databases
     folder_name TEXT NOT NULL,                   -- Unique folder: "roomSlug_YYYYMMDD_HHMMSS"
     status TEXT NOT NULL DEFAULT 'recording',    -- recording, stopped, error
     started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -60,7 +72,6 @@ CREATE TABLE IF NOT EXISTS recording_tracks (
 );
 
 -- Create indexes for better query performance
-CREATE INDEX IF NOT EXISTS idx_rooms_tenant_id ON rooms(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_rooms_slug ON rooms(slug);
 CREATE INDEX IF NOT EXISTS idx_publishers_room_id ON publishers(room_id);
 CREATE INDEX IF NOT EXISTS idx_publishers_join_token_hash ON publishers(join_token_hash);

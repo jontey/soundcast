@@ -14,6 +14,7 @@ import {
   listTracksByRecordingId,
   stopAllTracksForRecording
 } from '../db/models/recording.js';
+import { getEventByRecordingId } from '../db/models/event.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,7 +37,7 @@ let onStatusChange = null; // Callback for status change notifications
 
 // Active recording sessions: roomId -> RecordingSession
 const activeRecordings = new Map();
-const blockedRecordings = new Map(); // roomId -> { recordingId, roomSlug, tenantId, folderName, startedAt, reason }
+const blockedRecordings = new Map(); // roomId -> { recordingId, roomSlug, folderName, startedAt, reason }
 const recordingFinalizations = new Map(); // id -> { label, startedAt, promise }
 
 // Port allocation tracking
@@ -52,7 +53,7 @@ const PORT_COOLDOWN_MS = 5000;
  * @param {object} deps.router - mediasoup router
  * @param {Map} deps.channels - channels Map
  * @param {object} deps.fastify - fastify instance
- * @param {function} deps.onStatusChange - Callback when recording status changes (tenantId, roomSlug, status)
+ * @param {function} deps.onStatusChange - Callback when recording status changes (roomSlug, status)
  */
 export function initRecorder(deps) {
   router = deps.router;
@@ -152,7 +153,6 @@ function serializeSessionLock(session, status = 'recording') {
     updatedAt: new Date().toISOString(),
     roomId: session.roomId,
     roomSlug: session.roomSlug,
-    tenantId: session.tenantId || null,
     recordingId: session.recordingId,
     folderName: path.basename(session.folderPath),
     status,
@@ -204,7 +204,6 @@ export function recoverRecordingSessions({ getRoomById }) {
       blockedRecordings.set(room.id, {
         recordingId: recording.id,
         roomSlug: room.slug,
-        tenantId: room.tenant_id,
         folderName: recording.folder_name,
         startedAt: recording.started_at,
         reason: 'session_in_use'
@@ -223,7 +222,6 @@ export function recoverRecordingSessions({ getRoomById }) {
     }
 
     const session = new RecordingSession(room.id, room.slug, recording.id, folderPath);
-    session.tenantId = room.tenant_id;
     session.startedAt = new Date(recording.started_at || lock.startedAt || now);
     session.recovered = true;
     activeRecordings.set(room.id, session);
@@ -718,10 +716,10 @@ class TrackRecorder {
  * Start recording for a room
  * @param {string} roomSlug - Room slug
  * @param {number} roomId - Room ID
- * @param {number} tenantId - Tenant ID
+ * @param {object|null} event - Event row the recording belongs to
  * @returns {object} Recording session info
  */
-export async function startRecording(roomSlug, roomId, tenantId) {
+export async function startRecording(roomSlug, roomId, event = null) {
   if (blockedRecordings.has(roomId)) {
     throw new Error('Recording session is currently owned by another live process');
   }
@@ -743,11 +741,10 @@ export async function startRecording(roomSlug, roomId, tenantId) {
   fs.mkdirSync(folderPath, { recursive: true });
 
   // Create recording in database
-  const recording = createRecording(roomId, folderName);
+  const recording = createRecording(roomId, folderName, event?.id ?? null);
 
-  // Create session (store tenantId for notifications)
+  // Create session
   const session = new RecordingSession(roomId, roomSlug, recording.id, folderPath);
-  session.tenantId = tenantId;
   activeRecordings.set(roomId, session);
   persistSessionLock(session, 'recording');
 
@@ -785,12 +782,14 @@ export async function startRecording(roomSlug, roomId, tenantId) {
     startedAt: recording.started_at,
     trackCount: tracksStarted,
     recovered: false,
-    tracks
+    tracks,
+    eventId: event?.id ?? null,
+    eventName: event?.name ?? null
   };
 
   // Notify about recording status change
   if (onStatusChange) {
-    onStatusChange(tenantId, roomSlug, {
+    onStatusChange(roomSlug, {
       isRecording: true,
       ...result
     });
@@ -915,8 +914,6 @@ export async function stopRecording(roomSlug, roomId) {
       throw new Error('No active recording for this room');
     }
 
-    const tenantId = session.tenantId;
-
     // Stop all tracks
     const trackCount = session.tracks.size;
     for (const [producerId, trackRecorder] of session.tracks) {
@@ -945,12 +942,13 @@ export async function stopRecording(roomSlug, roomId) {
       startedAt: recording.started_at,
       stoppedAt: recording.stopped_at,
       trackCount,
-      recovered: Boolean(session.recovered)
+      recovered: Boolean(session.recovered),
+      ...eventFields(recording.id)
     };
 
     // Notify about recording status change
-    if (onStatusChange && tenantId) {
-      onStatusChange(tenantId, roomSlug, {
+    if (onStatusChange) {
+      onStatusChange(roomSlug, {
         isRecording: false,
         ...result
       });
@@ -1026,7 +1024,8 @@ export function getRecordingStatus(roomId) {
         tracks: [],
         recovered: false,
         unavailable: true,
-        unavailableReason: blocked.reason
+        unavailableReason: blocked.reason,
+        ...eventFields(blocked.recordingId)
       };
     }
   }
@@ -1046,8 +1045,19 @@ export function getRecordingStatus(roomId) {
     tracks: Array.from(session.tracks.values()).map(t => ({
       channelName: t.channelName,
       producerName: t.producerName
-    }))
+    })),
+    ...eventFields(session.recordingId)
   };
+}
+
+/**
+ * Event id and name for a recording, for status payloads.
+ * @param {number} recordingId - Recording ID
+ * @returns {{eventId: number|null, eventName: string|null}}
+ */
+export function eventFields(recordingId) {
+  const event = getEventByRecordingId(recordingId);
+  return { eventId: event?.id ?? null, eventName: event?.name ?? null };
 }
 
 /**

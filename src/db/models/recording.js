@@ -4,15 +4,16 @@ import { getDatabase } from '../database.js';
  * Create a new recording session
  * @param {number} roomId - Room ID
  * @param {string} folderName - Unique folder name for this recording
+ * @param {number|null} eventId - Event this recording belongs to
  * @returns {object} Created recording
  */
-export function createRecording(roomId, folderName) {
+export function createRecording(roomId, folderName, eventId = null) {
   const db = getDatabase();
   const stmt = db.prepare(
-    'INSERT INTO recordings (room_id, folder_name, status, started_at) VALUES (?, ?, ?, ?)'
+    'INSERT INTO recordings (room_id, event_id, folder_name, status, started_at) VALUES (?, ?, ?, ?, ?)'
   );
   const now = new Date().toISOString();
-  const result = stmt.run(roomId, folderName, 'recording', now);
+  const result = stmt.run(roomId, eventId, folderName, 'recording', now);
   return getRecordingById(result.lastInsertRowid);
 }
 
@@ -24,7 +25,7 @@ export function createRecording(roomId, folderName) {
 export function getRecordingById(id) {
   const db = getDatabase();
   const stmt = db.prepare(
-    'SELECT id, room_id, folder_name, status, started_at, stopped_at FROM recordings WHERE id = ?'
+    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE id = ?'
   );
   return stmt.get(id);
 }
@@ -37,7 +38,7 @@ export function getRecordingById(id) {
 export function getActiveRecordingByRoomId(roomId) {
   const db = getDatabase();
   const stmt = db.prepare(
-    'SELECT id, room_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? AND status = ?'
+    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? AND status = ?'
   );
   return stmt.get(roomId, 'recording');
 }
@@ -49,7 +50,7 @@ export function getActiveRecordingByRoomId(roomId) {
 export function listActiveRecordings() {
   const db = getDatabase();
   return db.prepare(
-    'SELECT id, room_id, folder_name, status, started_at, stopped_at FROM recordings WHERE status = ? ORDER BY started_at ASC'
+    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE status = ? ORDER BY started_at ASC'
   ).all('recording');
 }
 
@@ -80,7 +81,7 @@ export function updateRecordingStatus(id, status, stoppedAt = null) {
 export function listRecordingsByRoomId(roomId) {
   const db = getDatabase();
   const stmt = db.prepare(
-    'SELECT id, room_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? ORDER BY started_at DESC'
+    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? ORDER BY started_at DESC'
   );
   return stmt.all(roomId);
 }
