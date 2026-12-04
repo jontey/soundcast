@@ -324,17 +324,19 @@ function sendChatMessage({ scope, text, sender, senderName, senderSessionId }) {
   }
 }
 
-function countUniqueListeners(channel) {
-  const listeners = new Set();
-  for (const consumer of channel?.consumers?.values() || []) {
-    if (consumer.clientId) listeners.add(consumer.clientId);
+// A listener counts from the moment it opens a channel, even before anyone broadcasts there,
+// so the studio can show people waiting on a channel nobody is speaking on.
+function countUniqueListeners(channelName) {
+  let count = 0;
+  for (const client of clients.values()) {
+    if (client.isListener && client.channelId === channelName) count++;
   }
-  return listeners.size;
+  return count;
 }
 
 function channelStats(channelName) {
   const channel = channels.get(channelName);
-  return { publishers: countActivePublishers(channel), subscribers: countUniqueListeners(channel) };
+  return { publishers: countActivePublishers(channel), subscribers: countUniqueListeners(channelName) };
 }
 
 function isChannelLive(channelName) {
@@ -458,14 +460,7 @@ function notifyPublishersListenerCount(channelId) {
   const channel = channels.get(channelId);
   if (!channel) return;
 
-  // Count unique listeners (consumers with unique clientIds)
-  const uniqueListeners = new Set();
-  for (const [consumerId, consumer] of channel.consumers) {
-    if (consumer.clientId) {
-      uniqueListeners.add(consumer.clientId);
-    }
-  }
-  const listenerCount = uniqueListeners.size;
+  const listenerCount = countUniqueListeners(channelId);
 
   // Notify all publishers in this channel
   for (const [producerId, producerInfo] of channel.producers) {
@@ -824,10 +819,17 @@ async function registerMainWsRoutes(fastify) {
             const listenerTransport = await createWebRtcTransport();
 
             // Store transport
+            const previousChannel = clientInfo.isListener ? clientInfo.channelId : null;
             clientInfo.transport = listenerTransport.transport;
             clientInfo.isListener = true;
             clientInfo.channelId = data.channelId;
             clientInfo.displayName = data.displayName || 'Anonymous';
+            if (previousChannel && previousChannel !== data.channelId) {
+              notifyAdmins(previousChannel);
+              notifyPublishersListenerCount(previousChannel);
+            }
+            notifyAdmins(data.channelId);
+            notifyPublishersListenerCount(data.channelId);
 
             fastify.log.info(`Listener transport created for client ${clientId} with id ${listenerTransport.transport.id}`);
             connection.send(JSON.stringify({
@@ -1058,17 +1060,15 @@ async function registerMainWsRoutes(fastify) {
               try { clientInfo.transport.close(); } catch { }
             }
 
-            clientInfo.consumers = [];
-
-            // Notify admins about the subscriber leaving
-            notifyAdmins(clientInfo.channelId);
-            notifyPublishersListenerCount(clientInfo.channelId);
-
-            // Reset client info
+            // Reset client info before counting, so the leaver is no longer a listener.
+            const leftChannel = clientInfo.channelId;
             clientInfo.isListener = false;
             clientInfo.channelId = null;
             clientInfo.transport = null;
             clientInfo.consumers = [];
+
+            notifyAdmins(leftChannel);
+            notifyPublishersListenerCount(leftChannel);
           }
           break;
 
@@ -1140,9 +1140,11 @@ async function registerMainWsRoutes(fastify) {
         }
         clientInfo.consumers = [];
 
-        // Notify admins about the listener disconnect
-        notifyAdmins(clientInfo.channelId);
-        notifyPublishersListenerCount(clientInfo.channelId);
+        // Stop counting this listener before telling the studio and publishers.
+        const leftChannel = clientInfo.channelId;
+        clientInfo.isListener = false;
+        notifyAdmins(leftChannel);
+        notifyPublishersListenerCount(leftChannel);
       }
 
       // Remove client from clients map
