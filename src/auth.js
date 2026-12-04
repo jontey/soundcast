@@ -1,6 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'crypto';
-import { getRoomBySlug, verifyRoomPin, listAllRooms } from './db/models/room.js';
+import { verifyTeamPin } from './db/models/settings.js';
 
+// Two roles: 'admin' (owner, signs in with ADMIN_PASSWORD) and 'team'
+// (co-hosts and publishers, sign in with the team PIN).
 const sessions = new Map();
 const attempts = new Map();
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -18,24 +20,54 @@ function cookieValue(request) {
   return match?.[1];
 }
 
+// Ending a session also closes every WebSocket opened with it, so a signed-out
+// team member stops receiving chat, loses their broadcast and transcript edits.
+function endSession(key) {
+  const session = sessions.get(key);
+  if (!session) return;
+  sessions.delete(key);
+  session.ended = true;
+  for (const socket of session.sockets) {
+    try { socket.close(1008, 'Signed out'); } catch { }
+  }
+  session.sockets.clear();
+}
+
 export function currentSession(request) {
   const key = cookieValue(request);
   const session = key && sessions.get(key);
   if (!session) return null;
   if (session.expiresAt < Date.now()) {
-    sessions.delete(key);
-    return null;
-  }
-  if (session.role === 'room' && !getRoomBySlug(session.roomSlug)) {
-    sessions.delete(key);
+    endSession(key);
     return null;
   }
   return session;
 }
 
+/** False once the session was signed out, revoked or expired. */
+export function isSessionActive(session) {
+  if (!session || session.ended) return false;
+  if (session.expiresAt < Date.now()) {
+    endSession(session.key);
+    return false;
+  }
+  return true;
+}
+
+/** Close this socket when its session ends. */
+export function bindSocketToSession(session, socket) {
+  if (!isSessionActive(session)) {
+    try { socket.close(1008, 'Sign in required'); } catch { }
+    return false;
+  }
+  session.sockets.add(socket);
+  socket.on('close', () => session.sockets.delete(socket));
+  return true;
+}
+
 function setSession(request, reply, identity) {
   const key = randomBytes(32).toString('hex');
-  sessions.set(key, { ...identity, id: randomBytes(8).toString('hex'), expiresAt: Date.now() + SESSION_MS });
+  sessions.set(key, { ...identity, key, id: randomBytes(8).toString('hex'), expiresAt: Date.now() + SESSION_MS, sockets: new Set(), ended: false });
   const secure = request.protocol === 'https' ? '; Secure' : '';
   reply.header('Set-Cookie', `soundcast_session=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`);
 }
@@ -55,84 +87,56 @@ function recordFailure(request) {
   else state.count++;
 }
 
-export function canAccessRoom(session, slug) {
-  return Boolean(session && !session.revoked && (session.role === 'admin' || (session.role === 'room' && session.roomSlug === slug)));
-}
-
-export function revokeRoomSessions(slug) {
+/** Sign out every team session, e.g. after the PIN changes. */
+export function revokeTeamSessions() {
   for (const [key, session] of sessions) {
-    if (session.role === 'room' && session.roomSlug === slug) {
-      session.revoked = true;
-      sessions.delete(key);
-    }
+    if (session.role === 'team') endSession(key);
   }
 }
 
-// With a single room, co-hosts sign in with just the PIN and the room is implied.
-function onlyRoomSlug() {
-  const rooms = listAllRooms();
-  return rooms.length === 1 ? rooms[0].slug : null;
-}
-
 export function registerAuthRoutes(fastify) {
-  fastify.get('/api/auth/login-options', async () => ({ roomCodeRequired: !onlyRoomSlug() }));
-
   fastify.post('/api/auth/login', async (request, reply) => {
     if (rateLimited(request)) return reply.code(429).send({ message: 'Too many attempts. Try again in five minutes.' });
     const { role, password, pin } = request.body || {};
-    const roomSlug = request.body?.room_slug || onlyRoomSlug();
     if (role === 'admin') {
       const configured = process.env.ADMIN_PASSWORD;
       if (!configured || !equalSecret(password || '', configured)) {
         recordFailure(request);
         return reply.code(401).send({ message: 'Incorrect password' });
       }
-      attempts.delete(request.ip || 'unknown');
-      setSession(request, reply, { role: 'admin' });
-      return { role: 'admin' };
-    }
-    if (role === 'room' && typeof roomSlug === 'string' && typeof pin === 'string') {
-      const roomId = verifyRoomPin(roomSlug, pin);
-      if (!roomId) {
+    } else if (role === 'team' && typeof pin === 'string') {
+      if (!verifyTeamPin(pin)) {
         recordFailure(request);
-        return reply.code(401).send({ message: 'Incorrect room or PIN' });
+        return reply.code(401).send({ message: 'Incorrect PIN' });
       }
-      attempts.delete(request.ip || 'unknown');
-      setSession(request, reply, { role: 'room', roomSlug, roomId });
-      return { role: 'room', roomSlug };
+    } else {
+      return reply.code(400).send({ message: 'Choose owner or team sign in' });
     }
-    return reply.code(400).send({ message: 'Choose admin or room sign in' });
+    attempts.delete(request.ip || 'unknown');
+    setSession(request, reply, { role });
+    return { role };
   });
 
   fastify.get('/api/auth/me', async (request, reply) => {
     const session = currentSession(request);
     if (!session) return reply.code(401).send({ message: 'Sign in required' });
-    return { role: session.role, roomSlug: session.roomSlug || null };
+    return { role: session.role };
   });
 
   fastify.post('/api/auth/logout', async (request, reply) => {
     const key = cookieValue(request);
-    if (key) sessions.delete(key);
+    if (key) endSession(key);
     reply.header('Set-Cookie', 'soundcast_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
     return { ok: true };
   });
 }
 
 export async function requireAdmin(request, reply) {
-  if (currentSession(request)?.role !== 'admin') return reply.code(401).send({ message: 'Admin sign in required' });
+  if (currentSession(request)?.role !== 'admin') return reply.code(401).send({ message: 'Owner sign in required' });
 }
 
-export async function authorizeRoomApi(request, reply) {
+/** API guard: /api/config is public, everything else needs a session. */
+export async function requireSession(request, reply) {
   if (request.url.split('?')[0] === '/api/config') return;
-  const session = currentSession(request);
-  if (!session) return reply.code(401).send({ message: 'Sign in required' });
-  const path = request.url.split('?')[0];
-  if (session.role === 'admin') return;
-  const match = path.match(/^\/api\/rooms\/([^/]+)(?:\/|$)/);
-  if (!match || decodeURIComponent(match[1]) !== session.roomSlug) {
-    return reply.code(403).send({ message: 'This room is outside your access' });
-  }
-  if (path.endsWith('/access') || (path === `/api/rooms/${match[1]}` && request.method !== 'GET')) {
-    return reply.code(403).send({ message: 'Owner access required' });
-  }
+  if (!currentSession(request)) return reply.code(401).send({ message: 'Sign in required' });
 }

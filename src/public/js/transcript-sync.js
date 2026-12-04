@@ -28,7 +28,16 @@
     }, 'local-input');
   }
 
-  async function createBinding({ wsUrl, textarea, onStatus }) {
+  // Transcript socket for one channel. Omit sessionId to follow the active session.
+  function buildTranscriptWsUrl(channelName, sessionId = null) {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const base = `${protocol}//${window.location.host}/ws/transcripts/${encodeURIComponent(channelName)}`;
+    if (sessionId === null || sessionId === undefined || sessionId === '') return base;
+    return `${base}?sessionId=${encodeURIComponent(sessionId)}`;
+  }
+
+  async function createBinding({ channelName, sessionId = null, textarea, onStatus }) {
+    const wsUrl = buildTranscriptWsUrl(channelName, sessionId);
     const ydoc = new Y.Doc();
     const ytext = ydoc.getText('transcript');
     let socket = null;
@@ -52,7 +61,7 @@
         textarea.setSelectionRange(Math.min(start, max), Math.min(end, max));
       }
 
-       if (shouldFollow) {
+      if (shouldFollow) {
         textarea.scrollTop = textarea.scrollHeight;
       }
     }
@@ -136,6 +145,7 @@
   }
 
   window.SoundcastTranscript = {
+    buildTranscriptWsUrl,
     createBinding
   };
 })();

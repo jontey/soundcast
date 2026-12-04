@@ -1,25 +1,22 @@
 import fs from 'fs';
-import { currentSession, canAccessRoom } from '../auth.js';
+import { currentSession, bindSocketToSession } from '../auth.js';
 import path from 'path';
 import { spawn, execSync } from 'child_process';
 import { setTimeout as sleep } from 'timers/promises';
 import * as Y from 'yjs';
 import {
   createTranscriptionSession,
-  getTranscriptionSessionByRoomAndId,
-  getActiveTranscriptionSessionByRoomId,
+  getTranscriptionSessionById,
+  getActiveTranscriptionSession,
   listActiveTranscriptionSessions,
   stopTranscriptionSession,
   upsertTranscriptionStream,
-  getActiveTranscriptionStreamsBySession,
   stopTranscriptionStream,
   stopAllTranscriptionStreamsBySession,
   createTranscriptSegment,
-  listTranscriptDocsByRoom,
   listTranscriptDocsBySession,
-  getTranscriptDocByRoomChannel,
   getTranscriptDocBySessionChannel,
-  getLatestTranscriptDocByRoomEventChannel,
+  getLatestTranscriptDocByEventChannel,
   upsertTranscriptDoc
 } from '../db/models/transcription.js';
 import { getRecordingById } from '../db/models/recording.js';
@@ -42,12 +39,13 @@ const FINALIZED_SEGMENT_MIN_AGE_MS = parseInt(
 const SNAPSHOT_DEBOUNCE_MS = parseInt(process.env.TRANSCRIPTION_SNAPSHOT_DEBOUNCE_MS || '300', 10);
 const RECORDING_DIR = process.env.RECORDING_DIR || path.join(process.cwd(), 'recordings');
 const AVAILABILITY_CACHE_MS = 15000;
+// Room-era locks share this version: their extra room fields are ignored, so a recording running during the upgrade resumes.
 const TRANSCRIPTION_LOCK_VERSION = 1;
 const TRANSCRIPTION_LOCK_FILENAME = 'transcription.lock.json';
 const TRANSCRIPTION_LANGUAGE = (process.env.TRANSCRIPTION_LANGUAGE || '').trim();
 const SIDECAR_MODE = 'per-channel';
 const STREAMING_MODE = process.env.TRANSCRIPTION_STREAMING_MODE === 'true';
-const STREAMING_FIFO_PREFIX = process.env.TRANSCRIPTION_STREAMING_FIFO_PREFIX || '/tmp/soundcast-asr-fifo';
+const SIDECAR_LABEL = 'soundcast';
 
 function nowIso() {
   return new Date().toISOString();
@@ -91,25 +89,21 @@ function parseTranscriptWsRequest(req) {
   const params = req?.params || {};
   const query = req?.query || {};
 
-  let roomSlug = params.room_slug;
   let channelName = params.channel_name;
-  let token = query.token;
   let sessionIdRaw = query.sessionId;
 
-  if (!roomSlug || !channelName || sessionIdRaw === undefined || sessionIdRaw === null) {
+  if (!channelName || sessionIdRaw === undefined || sessionIdRaw === null) {
     const host = req?.headers?.host || 'localhost';
     const protocol = req?.socket?.encrypted ? 'https' : 'http';
     const parsed = new URL(req?.url || '/', `${protocol}://${host}`);
 
-    if (!roomSlug || !channelName) {
-      const match = parsed.pathname.match(/^\/ws\/transcripts\/([^/]+)\/([^/]+)$/);
+    if (!channelName) {
+      const match = parsed.pathname.match(/^\/ws\/transcripts\/([^/]+)$/);
       if (match) {
-        roomSlug = roomSlug || decodeURIComponent(match[1]);
-        channelName = channelName || decodeURIComponent(match[2]);
+        channelName = decodeURIComponent(match[1]);
       }
     }
 
-    token = token || parsed.searchParams.get('token') || undefined;
     if (sessionIdRaw === undefined || sessionIdRaw === null) {
       sessionIdRaw = parsed.searchParams.get('sessionId');
     }
@@ -120,9 +114,7 @@ function parseTranscriptWsRequest(req) {
   const invalidSessionId = hasSessionId && (!Number.isFinite(parsedSessionId) || parsedSessionId <= 0);
 
   return {
-    roomSlug,
     channelName,
-    token,
     sessionId: invalidSessionId ? null : parsedSessionId,
     hasSessionId,
     invalidSessionId
@@ -155,9 +147,7 @@ function atomicWriteJson(filePath, data) {
 }
 
 class TranscriptDocState {
-  constructor({ roomId, roomSlug, channelName, sessionId, initialText = '', initialRevision = 0 }) {
-    this.roomId = roomId;
-    this.roomSlug = roomSlug;
+  constructor({ channelName, sessionId, initialText = '', initialRevision = 0 }) {
     this.channelName = channelName;
     this.sessionId = sessionId;
     this.revision = initialRevision;
@@ -174,18 +164,15 @@ class TranscriptDocState {
 }
 
 export class TranscriptionRuntime {
-  constructor({ fastify, verifyPublisherToken, getRoomBySlug, getRoomById }) {
+  constructor({ fastify }) {
     this.fastify = fastify;
-    this.verifyPublisherToken = verifyPublisherToken;
-    this.getRoomBySlug = getRoomBySlug;
-    this.getRoomById = getRoomById;
 
-    this.sessions = new Map(); // roomId -> sessionState
-    this.blockedSessions = new Map(); // roomId -> blocked session metadata
-    this.docs = new Map(); // key(sessionId:roomSlug:channel) -> TranscriptDocState
+    this.session = null; // the single active sessionState
+    this.blockedSession = null; // active session held by another live process
+    this.docs = new Map(); // `${sessionId}::${channelName}` -> TranscriptDocState
     this.sidecarInstances = new Map(); // instanceId -> instance state
-    this.channelAssignments = new Map(); // roomId::channelName -> instanceId
-    this.channelUsageCounts = new Map(); // roomId::channelName -> active stream count
+    this.channelAssignments = new Map(); // channelName -> instanceId
+    this.channelUsageCounts = new Map(); // channelName -> active stream count
     this.nextInstanceId = 1;
 
     this.lastAvailabilityCheckAt = 0;
@@ -199,21 +186,8 @@ export class TranscriptionRuntime {
     return process.platform === 'darwin' && process.arch === 'arm64';
   }
 
-  makeDocKey(roomSlug, channelName, sessionId) {
-    return `${sessionId}::${roomSlug}::${channelName}`;
-  }
-
-  makeChannelKey(roomId, channelName) {
-    return `${roomId}::${channelName}`;
-  }
-
-  countRoomSidecars(roomId) {
-    let count = 0;
-    const prefix = `${roomId}::`;
-    for (const key of this.channelAssignments.keys()) {
-      if (key.startsWith(prefix)) count += 1;
-    }
-    return count;
+  makeDocKey(sessionId, channelName) {
+    return `${sessionId}::${channelName}`;
   }
 
   getLockPathFromFolder(recordingFolderPath) {
@@ -238,8 +212,6 @@ export class TranscriptionRuntime {
       version: TRANSCRIPTION_LOCK_VERSION,
       pid: process.pid,
       updatedAt: nowIso(),
-      roomId: session.roomId,
-      roomSlug: session.roomSlug,
       recordingId: session.recordingId,
       transcriptionSessionId: session.sessionId,
       eventName: session.eventName,
@@ -265,7 +237,7 @@ export class TranscriptionRuntime {
       try {
         this.persistSessionLock(session, status);
       } catch (error) {
-        this.fastify.log.error(`Failed to persist transcription lock for room ${session.roomSlug}: ${error.message}`);
+        this.fastify.log.error(`Failed to persist transcription lock for session ${session.sessionId}: ${error.message}`);
       }
     }, SNAPSHOT_DEBOUNCE_MS);
   }
@@ -371,7 +343,7 @@ export class TranscriptionRuntime {
     return null;
   }
 
-  async spawnSidecarInstance({ roomId, roomSlug, channelName, modelName, preferredPort = null, fifoPath = null }) {
+  async spawnSidecarInstance({ channelName, modelName, preferredPort = null, fifoPath = null }) {
     const port = this.findFreePort(preferredPort);
     if (!port) {
       const error = new Error('ASR sidecar capacity exceeded');
@@ -380,9 +352,8 @@ export class TranscriptionRuntime {
     }
 
     const instanceId = `asr-${this.nextInstanceId++}`;
-    const roomLabel = sanitizeLabel(roomSlug || `room-${roomId}`, `room-${roomId}`);
     const channelLabel = sanitizeLabel(channelName, 'channel');
-    const logBase = `${SIDECAR_LOG_PREFIX}-${roomLabel}-${channelLabel}-${port}`;
+    const logBase = `${SIDECAR_LOG_PREFIX}-${SIDECAR_LABEL}-${channelLabel}-${port}`;
     const outPath = `${logBase}.out.log`;
     const errPath = `${logBase}.err.log`;
     const outFd = fs.openSync(outPath, 'a');
@@ -404,8 +375,6 @@ export class TranscriptionRuntime {
 
     const instance = {
       id: instanceId,
-      roomId,
-      roomSlug,
       channelName,
       modelName: modelName || DEFAULT_MODEL,
       port,
@@ -424,8 +393,6 @@ export class TranscriptionRuntime {
       if (!stillTracked) return;
       this.fastify.log.error({
         instanceId,
-        roomId,
-        roomSlug,
         channelName,
         port,
         code,
@@ -443,8 +410,6 @@ export class TranscriptionRuntime {
 
     this.fastify.log.info({
       instanceId,
-      roomId,
-      roomSlug,
       channelName,
       port,
       mode: SIDECAR_MODE
@@ -453,13 +418,12 @@ export class TranscriptionRuntime {
     return instance;
   }
 
-  async ensureChannelSidecar({ roomId, roomSlug, channelName, modelName, preferredPort = null, fifoPath = null }) {
-    const channelKey = this.makeChannelKey(roomId, channelName);
-    const existingId = this.channelAssignments.get(channelKey);
+  async ensureChannelSidecar({ channelName, modelName, preferredPort = null, fifoPath = null }) {
+    const existingId = this.channelAssignments.get(channelName);
     if (existingId) {
       const existing = this.sidecarInstances.get(existingId);
       if (existing) return existing;
-      this.channelAssignments.delete(channelKey);
+      this.channelAssignments.delete(channelName);
     }
 
     if (this.sidecarInstances.size >= MAX_SIDECAR_INSTANCES) {
@@ -469,17 +433,13 @@ export class TranscriptionRuntime {
     }
 
     const instance = await this.spawnSidecarInstance({
-      roomId,
-      roomSlug,
       channelName,
       modelName,
       preferredPort,
       fifoPath
     });
-    this.channelAssignments.set(channelKey, instance.id);
+    this.channelAssignments.set(channelName, instance.id);
     this.fastify.log.info({
-      roomId,
-      roomSlug,
       channelName,
       instanceId: instance.id,
       port: instance.port
@@ -488,18 +448,15 @@ export class TranscriptionRuntime {
   }
 
   async acquireChannelAssignment(session, channelName, options = {}) {
-    const channelKey = this.makeChannelKey(session.roomId, channelName);
     const instance = await this.ensureChannelSidecar({
-      roomId: session.roomId,
-      roomSlug: session.roomSlug,
       channelName,
       modelName: session.modelName,
       preferredPort: options.preferredPort || null,
       fifoPath: options.fifoPath || null
     });
 
-    const currentCount = this.channelUsageCounts.get(channelKey) || 0;
-    this.channelUsageCounts.set(channelKey, currentCount + 1);
+    const currentCount = this.channelUsageCounts.get(channelName) || 0;
+    this.channelUsageCounts.set(channelName, currentCount + 1);
     instance.refs += 1;
 
     return {
@@ -509,13 +466,12 @@ export class TranscriptionRuntime {
     };
   }
 
-  releaseChannelAssignment(roomId, channelName) {
-    const channelKey = this.makeChannelKey(roomId, channelName);
-    const currentCount = this.channelUsageCounts.get(channelKey) || 0;
-    const instanceId = this.channelAssignments.get(channelKey);
+  releaseChannelAssignment(channelName) {
+    const currentCount = this.channelUsageCounts.get(channelName) || 0;
+    const instanceId = this.channelAssignments.get(channelName);
     if (!instanceId) {
-      this.channelUsageCounts.delete(channelKey);
-      this.channelAssignments.delete(channelKey);
+      this.channelUsageCounts.delete(channelName);
+      this.channelAssignments.delete(channelName);
       return;
     }
 
@@ -525,20 +481,19 @@ export class TranscriptionRuntime {
     }
 
     if (currentCount <= 1) {
-      this.channelUsageCounts.delete(channelKey);
+      this.channelUsageCounts.delete(channelName);
       this.shutdownSidecarInstance(instanceId, { force: true, removeAssignment: true });
       return;
     }
 
-    this.channelUsageCounts.set(channelKey, currentCount - 1);
+    this.channelUsageCounts.set(channelName, currentCount - 1);
   }
 
-  shutdownChannelSidecar(roomId, channelName) {
-    const channelKey = this.makeChannelKey(roomId, channelName);
-    const instanceId = this.channelAssignments.get(channelKey);
+  shutdownChannelSidecar(channelName) {
+    const instanceId = this.channelAssignments.get(channelName);
     if (!instanceId) {
-      this.channelUsageCounts.delete(channelKey);
-      this.channelAssignments.delete(channelKey);
+      this.channelUsageCounts.delete(channelName);
+      this.channelAssignments.delete(channelName);
       return null;
     }
 
@@ -555,7 +510,7 @@ export class TranscriptionRuntime {
 
     this.sidecarInstances.delete(instanceId);
     if (removeAssignment) {
-      const channelKey = this.makeChannelKey(instance.roomId, instance.channelName);
+      const channelKey = instance.channelName;
       const mappedInstanceId = this.channelAssignments.get(channelKey);
       if (mappedInstanceId === instanceId) {
         this.channelAssignments.delete(channelKey);
@@ -571,15 +526,13 @@ export class TranscriptionRuntime {
 
     this.fastify.log.info({
       instanceId,
-      roomId: instance.roomId,
-      roomSlug: instance.roomSlug,
       channelName: instance.channelName,
       port: instance.port
     }, 'ASR sidecar instance stopped');
   }
 
   handleSidecarCrash(instance) {
-    const channelKey = this.makeChannelKey(instance.roomId, instance.channelName);
+    const channelKey = instance.channelName;
     const mappedInstance = this.channelAssignments.get(channelKey);
     if (mappedInstance === instance.id) {
       this.channelAssignments.delete(channelKey);
@@ -587,7 +540,7 @@ export class TranscriptionRuntime {
     }
     this.sidecarInstances.delete(instance.id);
 
-    const session = this.sessions.get(instance.roomId);
+    const session = this.session;
     if (!session) return;
     if (session.stopping) return;
 
@@ -595,65 +548,69 @@ export class TranscriptionRuntime {
       .some((stream) => stream.channelName === instance.channelName);
     if (!hasAffectedStream) return;
 
-    this.stopRoomSession(instance.roomId, 'error', 'sidecar_instance_crashed').catch((error) => {
+    this.stopSession('error', 'sidecar_instance_crashed').catch((error) => {
       this.fastify.log.error(`Failed to stop transcription session after sidecar crash: ${error.message}`);
     });
   }
 
-  getRoomSession(roomId) {
-    return this.sessions.get(roomId) || null;
+  getSession() {
+    return this.session;
   }
 
-  renameRoomEvent(roomId, recordingId, eventName) {
-    const session = this.sessions.get(roomId);
+  renameEvent(recordingId, eventName) {
+    const session = this.session;
     if (session && session.recordingId === recordingId) session.eventName = eventName;
   }
 
   async recoverTranscriptionSessions() {
-    const activeSessions = listActiveTranscriptionSessions();
+    // Newest first: only one session can be active, so older leftovers are retired.
+    const activeSessions = listActiveTranscriptionSessions().reverse();
     const result = { recovered: 0, failed: 0, blocked: 0 };
     for (const dbSession of activeSessions) {
-      const room = this.getRoomById(dbSession.room_id);
+      if (this.session || this.blockedSession) {
+        stopAllTranscriptionStreamsBySession(dbSession.id, 'error');
+        stopTranscriptionSession(dbSession.id, 'error', 'superseded_session');
+        result.failed += 1;
+        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, reason: 'superseded_session' }, 'Transcription recovery failed');
+        continue;
+      }
+
       const recording = getRecordingById(dbSession.recording_id);
 
-      if (!room || !recording || recording.status !== 'recording') {
+      if (!recording || recording.status !== 'recording') {
         stopAllTranscriptionStreamsBySession(dbSession.id, 'error');
         stopTranscriptionSession(dbSession.id, 'error', 'recording_not_active');
         result.failed += 1;
-        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, roomId: dbSession.room_id, reason: 'recording_not_active' }, 'Transcription recovery failed');
+        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, reason: 'recording_not_active' }, 'Transcription recovery failed');
         continue;
       }
 
       const recordingFolderPath = path.join(RECORDING_DIR, recording.folder_name);
       const lockPath = this.getLockPathFromFolder(recordingFolderPath);
       const lock = readJsonFile(lockPath);
-      if (!lock || lock.version !== TRANSCRIPTION_LOCK_VERSION || lock.transcriptionSessionId !== dbSession.id || lock.roomId !== room.id || lock.recordingId !== recording.id) {
+      if (!lock || lock.version !== TRANSCRIPTION_LOCK_VERSION || lock.transcriptionSessionId !== dbSession.id || lock.recordingId !== recording.id) {
         stopAllTranscriptionStreamsBySession(dbSession.id, 'error');
         stopTranscriptionSession(dbSession.id, 'error', 'resume_state_missing');
         result.failed += 1;
-        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, roomId: room.id, reason: 'resume_state_missing' }, 'Transcription recovery failed');
+        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, reason: 'resume_state_missing' }, 'Transcription recovery failed');
         continue;
       }
 
       const lockPid = parseInt(lock.pid, 10);
       if (lockPid && lockPid !== process.pid && isPidAlive(lockPid)) {
-        this.blockedSessions.set(room.id, {
+        this.blockedSession = {
           transcriptionSessionId: dbSession.id,
-          roomId: room.id,
-          roomSlug: room.slug,
           eventName: dbSession.event_name,
           modelName: dbSession.model_name,
           startedAt: dbSession.started_at,
           reason: 'session_in_use'
-        });
+        };
         result.blocked += 1;
-        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, roomId: room.id, pid: lockPid, reason: 'session_in_use' }, 'Transcription recovery blocked');
+        this.fastify.log.warn({ transcriptionSessionId: dbSession.id, pid: lockPid, reason: 'session_in_use' }, 'Transcription recovery blocked');
         continue;
       }
 
       const sessionState = {
-        roomId: room.id,
-        roomSlug: room.slug,
         recordingId: dbSession.recording_id,
         folderName: recording.folder_name,
         recordingFolderPath,
@@ -674,7 +631,7 @@ export class TranscriptionRuntime {
       const recoveredStreamEntries = Object.entries(lock.streams || {});
       for (const [producerId, streamState] of recoveredStreamEntries) {
         try {
-          await this.registerProducerStream(room.id, {
+          await this.registerProducerStream({
             producerId,
             publisherId: streamState.publisherId || null,
             producerName: streamState.producerName || null,
@@ -689,7 +646,6 @@ export class TranscriptionRuntime {
           recoverFailed = true;
           this.fastify.log.error({
             transcriptionSessionId: dbSession.id,
-            roomId: room.id,
             producerId,
             reason: error.message
           }, 'Failed recovering transcription stream');
@@ -705,25 +661,25 @@ export class TranscriptionRuntime {
         continue;
       }
 
-      this.sessions.set(room.id, sessionState);
+      this.session = sessionState;
       this.persistSessionLock(sessionState, 'active');
       sessionState.pollTimer = setInterval(() => {
-        this.pollRoomSession(sessionState).catch((error) => {
-          this.fastify.log.error(`Transcription poll failed for room ${room.slug}: ${error.message}`);
+        this.pollSession(sessionState).catch((error) => {
+          this.fastify.log.error(`Transcription poll failed for session ${sessionState.sessionId}: ${error.message}`);
         });
       }, POLL_INTERVAL_MS);
       result.recovered += 1;
-      this.fastify.log.info({ transcriptionSessionId: dbSession.id, roomId: room.id, recovered: true }, 'Transcription session recovered');
+      this.fastify.log.info({ transcriptionSessionId: dbSession.id, recovered: true }, 'Transcription session recovered');
     }
     return result;
   }
 
-  getRoomTranscriptionStatus(roomId) {
-    const blocked = this.blockedSessions.get(roomId);
+  getTranscriptionStatus() {
+    const blocked = this.blockedSession;
     if (blocked) {
-      const session = getTranscriptionSessionByRoomAndId(roomId, blocked.transcriptionSessionId);
+      const session = getTranscriptionSessionById(blocked.transcriptionSessionId);
       if (!session || session.status !== 'active') {
-        this.blockedSessions.delete(roomId);
+        this.blockedSession = null;
       } else {
         return {
           transcriptionActive: true,
@@ -734,7 +690,7 @@ export class TranscriptionRuntime {
           streamCount: 0,
           recovered: false,
           sidecarMode: SIDECAR_MODE,
-          sidecarInstanceCount: this.countRoomSidecars(roomId),
+          sidecarInstanceCount: this.channelAssignments.size,
           sidecarCapacity: MAX_SIDECAR_INSTANCES,
           sidecarOverflow: false,
           unavailable: true,
@@ -743,7 +699,7 @@ export class TranscriptionRuntime {
       }
     }
 
-    const activeSession = this.sessions.get(roomId);
+    const activeSession = this.session;
     if (!activeSession) return null;
 
     return {
@@ -755,26 +711,24 @@ export class TranscriptionRuntime {
       streamCount: activeSession.streams.size,
       recovered: Boolean(activeSession.recovered),
       sidecarMode: SIDECAR_MODE,
-      sidecarInstanceCount: this.countRoomSidecars(roomId),
+      sidecarInstanceCount: this.channelAssignments.size,
       sidecarCapacity: MAX_SIDECAR_INSTANCES,
       sidecarOverflow: Boolean(activeSession.sidecarOverflow),
       unavailable: false
     };
   }
 
-  async startRoomSession({
-    roomId,
-    roomSlug,
+  async startSession({
     recordingId,
     folderName,
     eventName,
     modelName = DEFAULT_MODEL,
     initialTracks = []
   }) {
-    if (this.sessions.has(roomId)) {
-      return this.getRoomTranscriptionStatus(roomId);
+    if (this.session) {
+      return this.getTranscriptionStatus();
     }
-    this.blockedSessions.delete(roomId);
+    this.blockedSession = null;
 
     const channelSet = new Set();
     for (const track of initialTracks) {
@@ -788,15 +742,12 @@ export class TranscriptionRuntime {
     }
 
     const created = createTranscriptionSession({
-      room_id: roomId,
       recording_id: recordingId,
       event_name: eventName,
       model_name: modelName
     });
 
     const sessionState = {
-      roomId,
-      roomSlug,
       recordingId,
       folderName,
       recordingFolderPath: path.join(RECORDING_DIR, folderName),
@@ -813,35 +764,35 @@ export class TranscriptionRuntime {
       streams: new Map() // producerId -> streamState
     };
 
-    this.sessions.set(roomId, sessionState);
+    this.session = sessionState;
     try {
       for (const track of initialTracks) {
-        await this.registerProducerStream(roomId, track, sessionState);
+        await this.registerProducerStream(track, sessionState);
       }
       this.persistSessionLock(sessionState, 'active');
     } catch (error) {
       this.releaseSessionChannels(sessionState);
-      this.sessions.delete(roomId);
+      if (this.session === sessionState) this.session = null;
       stopAllTranscriptionStreamsBySession(sessionState.sessionId, 'error');
       stopTranscriptionSession(sessionState.sessionId, 'error', error.code === 'SIDECAR_CAPACITY_EXCEEDED' ? 'sidecar_capacity_exceeded' : error.message);
       throw error;
     }
 
     sessionState.pollTimer = setInterval(() => {
-      this.pollRoomSession(sessionState).catch((error) => {
-        this.fastify.log.error(`Transcription poll failed for room ${roomSlug}: ${error.message}`);
+      this.pollSession(sessionState).catch((error) => {
+        this.fastify.log.error(`Transcription poll failed for session ${sessionState.sessionId}: ${error.message}`);
       });
     }, POLL_INTERVAL_MS);
 
-    await this.pollRoomSession(sessionState);
-    return this.getRoomTranscriptionStatus(roomId);
+    await this.pollSession(sessionState);
+    return this.getTranscriptionStatus();
   }
 
-  async stopRoomSession(roomId, status = 'stopped', errorMessage = null) {
-    const session = this.sessions.get(roomId);
+  async stopSession(status = 'stopped', errorMessage = null) {
+    const session = this.session;
     if (!session) return null;
     session.stopping = true;
-    this.blockedSessions.delete(roomId);
+    this.blockedSession = null;
 
     if (session.pollTimer) {
       clearInterval(session.pollTimer);
@@ -861,10 +812,9 @@ export class TranscriptionRuntime {
     this.releaseSessionChannels(session);
 
     const stopped = stopTranscriptionSession(session.sessionId, status, errorMessage);
-    this.sessions.delete(roomId);
+    if (this.session === session) this.session = null;
 
     for (const [docKey, docState] of this.docs) {
-      if (docState.roomId !== roomId) continue;
       if (docState.sessionId !== session.sessionId) continue;
       await this.persistDocSnapshot(docState);
       for (const socket of docState.clients) {
@@ -890,14 +840,15 @@ export class TranscriptionRuntime {
     };
   }
 
-  async forceStopSession(roomId, sessionId, reason = 'Stopped by admin') {
-    const session = getTranscriptionSessionByRoomAndId(roomId, sessionId);
+  async forceStopSession(sessionId, reason = 'Stopped by admin') {
+    const session = getTranscriptionSessionById(sessionId);
     if (!session) return null;
-    this.blockedSessions.delete(roomId);
+    if (this.blockedSession?.transcriptionSessionId === sessionId) {
+      this.blockedSession = null;
+    }
 
-    const inMemory = this.sessions.get(roomId);
-    if (inMemory && inMemory.sessionId === sessionId) {
-      return this.stopRoomSession(roomId, 'stopped', reason);
+    if (this.session && this.session.sessionId === sessionId) {
+      return this.stopSession('stopped', reason);
     }
 
     if (session.status === 'active') {
@@ -936,19 +887,19 @@ export class TranscriptionRuntime {
         this.disconnectStreamingSidecar(stream);
       }
       if (stream?.channelName) {
-        this.releaseChannelAssignment(session.roomId, stream.channelName);
+        this.releaseChannelAssignment(stream.channelName);
       }
     }
   }
 
-  async registerProducerStream(roomId, trackInfo, explicitSession = null) {
-    const session = explicitSession || this.sessions.get(roomId);
+  async registerProducerStream(trackInfo, explicitSession = null) {
+    const session = explicitSession || this.session;
     if (!session || !trackInfo) return null;
 
     const existingStream = session.streams.get(trackInfo.producerId);
     if (existingStream && !trackInfo.skipExistingRelease) {
       if (existingStream.channelName) {
-        this.releaseChannelAssignment(session.roomId, existingStream.channelName);
+        this.releaseChannelAssignment(existingStream.channelName);
       }
       if (existingStream.streamingAbortController) {
         this.disconnectStreamingSidecar(existingStream);
@@ -965,8 +916,8 @@ export class TranscriptionRuntime {
     } catch (error) {
       if (error.code === 'SIDECAR_CAPACITY_EXCEEDED' && !explicitSession) {
         session.sidecarOverflow = true;
-        this.stopRoomSession(roomId, 'error', 'sidecar_capacity_exceeded').catch((stopError) => {
-          this.fastify.log.error(`Failed to stop overflowed transcription session for room ${session.roomSlug}: ${stopError.message}`);
+        this.stopSession('error', 'sidecar_capacity_exceeded').catch((stopError) => {
+          this.fastify.log.error(`Failed to stop overflowed transcription session ${session.sessionId}: ${stopError.message}`);
         });
       }
       throw error;
@@ -974,7 +925,6 @@ export class TranscriptionRuntime {
 
     const streamRow = upsertTranscriptionStream({
       session_id: session.sessionId,
-      room_id: session.roomId,
       channel_name: trackInfo.channelName,
       producer_id: trackInfo.producerId,
       publisher_id: trackInfo.publisherId || null,
@@ -1013,10 +963,10 @@ export class TranscriptionRuntime {
     return state;
   }
 
-  async restartChannel(roomId, channelName) {
+  async restartChannel(channelName) {
     await this.ensureAvailableOrThrow();
 
-    const session = this.sessions.get(roomId);
+    const session = this.session;
     if (!session) return null;
     if (session.stopping) {
       throw new Error('Transcription session is stopping');
@@ -1050,11 +1000,11 @@ export class TranscriptionRuntime {
       skipExistingRelease: true
     }));
 
-    this.shutdownChannelSidecar(session.roomId, channelName);
+    this.shutdownChannelSidecar(channelName);
 
     const restartedStreams = [];
     for (const trackInfo of trackInfos) {
-      const restarted = await this.registerProducerStream(roomId, trackInfo, session);
+      const restarted = await this.registerProducerStream(trackInfo, session);
       if (restarted) {
         restartedStreams.push({
           producerId: restarted.producerId,
@@ -1071,8 +1021,6 @@ export class TranscriptionRuntime {
     this.persistSessionLock(session, 'active');
     this.fastify.log.info({
       transcriptionSessionId: session.sessionId,
-      roomId: session.roomId,
-      roomSlug: session.roomSlug,
       channelName,
       streamCount: restartedStreams.length
     }, 'Restarted transcription channel');
@@ -1085,14 +1033,14 @@ export class TranscriptionRuntime {
       channelName,
       streamCount: restartedStreams.length,
       sidecarMode: SIDECAR_MODE,
-      sidecarInstanceCount: this.countRoomSidecars(roomId),
+      sidecarInstanceCount: this.channelAssignments.size,
       sidecarCapacity: MAX_SIDECAR_INSTANCES,
       streams: restartedStreams
     };
   }
 
-  unregisterProducerStream(roomId, producerId) {
-    const session = this.sessions.get(roomId);
+  unregisterProducerStream(producerId) {
+    const session = this.session;
     if (!session) return;
     if (session.streams.has(producerId)) {
       const stream = session.streams.get(producerId);
@@ -1102,13 +1050,13 @@ export class TranscriptionRuntime {
       stopTranscriptionStream(session.sessionId, producerId, 'stopped');
       session.streams.delete(producerId);
       if (stream?.channelName) {
-        this.releaseChannelAssignment(session.roomId, stream.channelName);
+        this.releaseChannelAssignment(stream.channelName);
       }
       this.scheduleSessionLockPersist(session, 'active');
     }
   }
 
-  async pollRoomSession(session) {
+  async pollSession(session) {
     if (session.polling) return;
     session.polling = true;
     try {
@@ -1171,7 +1119,6 @@ export class TranscriptionRuntime {
         createTranscriptSegment({
           session_id: session.sessionId,
           stream_id: streamState.streamId,
-          room_id: session.roomId,
           channel_name: streamState.channelName,
           producer_id: streamState.producerId,
           publisher_id: streamState.publisherId,
@@ -1184,8 +1131,6 @@ export class TranscriptionRuntime {
         });
 
         const docState = await this.getOrCreateDoc(
-          session.roomId,
-          session.roomSlug,
           session.sessionId,
           streamState.channelName,
           session.eventName
@@ -1342,7 +1287,6 @@ export class TranscriptionRuntime {
       createTranscriptSegment({
         session_id: session.sessionId,
         stream_id: streamState.streamId,
-        room_id: session.roomId,
         channel_name: streamState.channelName,
         producer_id: streamState.producerId,
         publisher_id: streamState.publisherId,
@@ -1355,8 +1299,6 @@ export class TranscriptionRuntime {
       });
 
       const docStateLocal = await this.getOrCreateDoc(
-        session.roomId,
-        session.roomSlug,
         session.sessionId,
         streamState.channelName,
         session.eventName
@@ -1382,8 +1324,6 @@ export class TranscriptionRuntime {
               if (item.type === 'partial' && item.text) {
                 // For partials we update the live doc immediately for low-latency UI.
                 const docStateLocal = await this.getOrCreateDoc(
-                  session.roomId,
-                  session.roomSlug,
                   session.sessionId,
                   streamState.channelName,
                   session.eventName
@@ -1443,7 +1383,7 @@ export class TranscriptionRuntime {
     }
     docState.persistTimer = setTimeout(() => {
       this.persistDocSnapshot(docState).catch((error) => {
-        this.fastify.log.error(`Failed to persist transcript doc ${docState.roomSlug}/${docState.channelName}: ${error.message}`);
+        this.fastify.log.error(`Failed to persist transcript doc ${docState.sessionId}/${docState.channelName}: ${error.message}`);
       });
     }, SNAPSHOT_DEBOUNCE_MS);
   }
@@ -1456,7 +1396,6 @@ export class TranscriptionRuntime {
       docState.revision += 1;
       upsertTranscriptDoc({
         session_id: docState.sessionId,
-        room_id: docState.roomId,
         channel_name: docState.channelName,
         text_content: text,
         revision: docState.revision
@@ -1466,16 +1405,14 @@ export class TranscriptionRuntime {
     }
   }
 
-  async getOrCreateDoc(roomId, roomSlug, sessionId, channelName, eventName = null) {
-    const key = this.makeDocKey(roomSlug, channelName, sessionId);
+  async getOrCreateDoc(sessionId, channelName, eventName = null) {
+    const key = this.makeDocKey(sessionId, channelName);
     if (this.docs.has(key)) return this.docs.get(key);
 
-    const existingDocForSession = getTranscriptDocBySessionChannel(roomId, sessionId, channelName);
-    const seedDoc = existingDocForSession || getLatestTranscriptDocByRoomEventChannel(roomId, eventName, channelName);
+    const existingDocForSession = getTranscriptDocBySessionChannel(sessionId, channelName);
+    const seedDoc = existingDocForSession || getLatestTranscriptDocByEventChannel(eventName, channelName);
 
     const docState = new TranscriptDocState({
-      roomId,
-      roomSlug,
       channelName,
       sessionId,
       initialText: seedDoc?.text_content || '',
@@ -1497,38 +1434,17 @@ export class TranscriptionRuntime {
     return docState;
   }
 
-  async authenticateTranscriptSocket(roomSlug, token, request) {
-    const room = this.getRoomBySlug(roomSlug);
-    if (!room) {
-      return { ok: false, status: 404, message: 'Room not found' };
-    }
-
-    if (canAccessRoom(currentSession(request), roomSlug)) {
-      return { ok: true, room, authMode: 'admin' };
-    }
-
-    if (token) {
-      const publisher = this.verifyPublisherToken(token);
-      if (!publisher || publisher.room_id !== room.id) {
-        return { ok: false, status: 403, message: 'Invalid publisher token for room' };
-      }
-      return { ok: true, room, authMode: 'publisher' };
-    }
-
-    return { ok: false, status: 401, message: 'Missing publisher token' };
-  }
-
   registerWsRoute(fastifyInstance) {
     fastifyInstance.register(async (app) => {
-      app.get('/ws/transcripts/:room_slug/:channel_name', { websocket: true }, async (connection, req) => {
+      app.get('/ws/transcripts/:channel_name', { websocket: true }, async (connection, req) => {
         const socket = connection?.socket || connection;
         if (!socket || typeof socket.send !== 'function' || typeof socket.on !== 'function') {
           this.fastify.log.error('Transcript websocket connection is not a valid socket');
           return;
         }
 
-        const { roomSlug, channelName, token, sessionId, hasSessionId, invalidSessionId } = parseTranscriptWsRequest(req);
-        if (!roomSlug || !channelName) {
+        const { channelName, sessionId, hasSessionId, invalidSessionId } = parseTranscriptWsRequest(req);
+        if (!channelName) {
           socket.send(JSON.stringify({ type: 'error', message: 'Invalid transcript websocket path' }));
           socket.close();
           return;
@@ -1538,63 +1454,20 @@ export class TranscriptionRuntime {
           socket.close();
           return;
         }
-        const auth = await this.authenticateTranscriptSocket(roomSlug, token, req);
-        if (!auth.ok) {
-          socket.send(JSON.stringify({ type: 'error', message: auth.message }));
+        const authSession = currentSession(req);
+        if (!authSession) {
+          socket.send(JSON.stringify({ type: 'error', message: 'Sign in required' }));
           socket.close();
           return;
         }
+        // Closed when the user signs out or the team PIN changes, so they can no longer edit.
+        if (!bindSocketToSession(authSession, socket)) return;
 
-        const room = auth.room;
-        const runtimeActiveSession = this.getRoomSession(room.id);
-        const activeSession = runtimeActiveSession || (() => {
-          const active = getActiveTranscriptionSessionByRoomId(room.id);
-          if (!active) return null;
-          return {
-            roomId: room.id,
-            roomSlug,
-            recordingId: active.recording_id,
-            folderName: null,
-            recordingFolderPath: null,
-            sessionId: active.id,
-            eventName: active.event_name,
-            modelName: active.model_name,
-            startedAt: active.started_at,
-            pollTimer: null,
-            polling: false,
-            streams: new Map()
-          };
-        })();
-
-        if (auth.authMode === 'publisher' && hasSessionId) {
-          socket.send(JSON.stringify({ type: 'error', message: 'Publishers can only edit the active transcription session' }));
-          socket.close();
-          return;
-        }
-
-        let session = activeSession;
-        if (auth.authMode === 'admin' && hasSessionId) {
-          if (activeSession?.sessionId === sessionId) {
-            session = activeSession;
-          } else {
-            const requestedSession = getTranscriptionSessionByRoomAndId(room.id, sessionId);
-            session = requestedSession
-              ? {
-                roomId: room.id,
-                roomSlug,
-                recordingId: requestedSession.recording_id,
-                folderName: null,
-                recordingFolderPath: null,
-                sessionId: requestedSession.id,
-                eventName: requestedSession.event_name,
-                modelName: requestedSession.model_name,
-                startedAt: requestedSession.started_at,
-                pollTimer: null,
-                polling: false,
-                streams: new Map()
-              }
-              : null;
-          }
+        let session = null;
+        if (hasSessionId) {
+          session = getTranscriptionSessionById(sessionId);
+        } else {
+          session = this.session || getActiveTranscriptionSession();
         }
 
         if (!session) {
@@ -1604,11 +1477,9 @@ export class TranscriptionRuntime {
         }
 
         const docState = await this.getOrCreateDoc(
-          room.id,
-          roomSlug,
-          session.sessionId,
+          session.sessionId ?? session.id,
           channelName,
-          session.eventName || session.event_name
+          session.eventName ?? session.event_name
         );
         docState.clients.add(socket);
 
@@ -1639,15 +1510,15 @@ export class TranscriptionRuntime {
     });
   }
 
-  getSessionDocs(roomId, roomSlug, sessionId) {
-    const session = getTranscriptionSessionByRoomAndId(roomId, sessionId);
+  getSessionDocs(sessionId) {
+    const session = getTranscriptionSessionById(sessionId);
     if (!session) return null;
 
-    const docs = listTranscriptDocsBySession(roomId, sessionId);
+    const docs = listTranscriptDocsBySession(sessionId);
     const docsByChannel = new Map(docs.map((doc) => [doc.channel_name, doc]));
 
     for (const docState of this.docs.values()) {
-      if (docState.roomId !== roomId || docState.sessionId !== sessionId) continue;
+      if (docState.sessionId !== sessionId) continue;
       docsByChannel.set(docState.channelName, {
         channel_name: docState.channelName,
         text_content: docState.ytext.toString(),
@@ -1676,11 +1547,11 @@ export class TranscriptionRuntime {
     };
   }
 
-  getSessionChannelDoc(roomId, roomSlug, sessionId, channelName) {
-    const session = getTranscriptionSessionByRoomAndId(roomId, sessionId);
+  getSessionChannelDoc(sessionId, channelName) {
+    const session = getTranscriptionSessionById(sessionId);
     if (!session) return null;
 
-    const liveDoc = this.docs.get(this.makeDocKey(roomSlug, channelName, sessionId));
+    const liveDoc = this.docs.get(this.makeDocKey(sessionId, channelName));
     const doc = liveDoc
       ? {
         channel_name: channelName,
@@ -1688,7 +1559,7 @@ export class TranscriptionRuntime {
         revision: liveDoc.revision,
         updated_at: nowIso()
       }
-      : getTranscriptDocBySessionChannel(roomId, sessionId, channelName);
+      : getTranscriptDocBySessionChannel(sessionId, channelName);
 
     if (!doc) {
       return {
@@ -1719,10 +1590,10 @@ export class TranscriptionRuntime {
     };
   }
 
-  getCurrentRoomDocs(roomId) {
-    const session = this.sessions.get(roomId) || getActiveTranscriptionSessionByRoomId(roomId);
+  getCurrentDocs() {
+    const session = this.session || getActiveTranscriptionSession();
     if (!session) return null;
-    const docs = listTranscriptDocsByRoom(roomId);
+    const docs = listTranscriptDocsBySession(session.sessionId ?? session.id);
     return {
       transcriptionSessionId: session.sessionId || session.id,
       eventName: session.eventName || session.event_name,
@@ -1736,11 +1607,11 @@ export class TranscriptionRuntime {
     };
   }
 
-  getChannelDoc(roomId, channelName) {
-    const session = this.sessions.get(roomId) || getActiveTranscriptionSessionByRoomId(roomId);
+  getChannelDoc(channelName) {
+    const session = this.session || getActiveTranscriptionSession();
     if (!session) return null;
 
-    const doc = getTranscriptDocByRoomChannel(roomId, channelName);
+    const doc = getTranscriptDocBySessionChannel(session.sessionId ?? session.id, channelName);
     if (!doc) {
       return {
         transcriptionSessionId: session.sessionId || session.id,
@@ -1765,7 +1636,8 @@ export class TranscriptionRuntime {
   }
 
   async shutdown() {
-    for (const session of this.sessions.values()) {
+    const session = this.session;
+    if (session) {
       if (session.pollTimer) {
         clearInterval(session.pollTimer);
         session.pollTimer = null;

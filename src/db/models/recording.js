@@ -1,19 +1,37 @@
 import { getDatabase } from '../database.js';
 
+const RECORDING_COLUMNS = 'id, event_name, folder_name, status, started_at, stopped_at';
+const TRACK_COLUMNS = 'id, recording_id, channel_name, producer_id, producer_name, file_path, status, started_at, stopped_at';
+export const MAX_EVENT_NAME_LENGTH = 120;
+
+function pad(value) {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * Name given to an event when recording starts before anyone names it.
+ */
+export function defaultEventName(date = new Date()) {
+  return `Event ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function normalizeEventName(name) {
+  return typeof name === 'string' ? name.trim().slice(0, MAX_EVENT_NAME_LENGTH) : '';
+}
+
 /**
  * Create a new recording session
- * @param {number} roomId - Room ID
  * @param {string} folderName - Unique folder name for this recording
- * @param {number|null} eventId - Event this recording belongs to
+ * @param {string} eventName - Event label for this recording
  * @returns {object} Created recording
  */
-export function createRecording(roomId, folderName, eventId = null) {
+export function createRecording(folderName, eventName) {
   const db = getDatabase();
   const stmt = db.prepare(
-    'INSERT INTO recordings (room_id, event_id, folder_name, status, started_at) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO recordings (event_name, folder_name, status, started_at) VALUES (?, ?, ?, ?)'
   );
   const now = new Date().toISOString();
-  const result = stmt.run(roomId, eventId, folderName, 'recording', now);
+  const result = stmt.run(eventName, folderName, 'recording', now);
   return getRecordingById(result.lastInsertRowid);
 }
 
@@ -24,23 +42,18 @@ export function createRecording(roomId, folderName, eventId = null) {
  */
 export function getRecordingById(id) {
   const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE id = ?'
-  );
-  return stmt.get(id);
+  return db.prepare(`SELECT ${RECORDING_COLUMNS} FROM recordings WHERE id = ?`).get(id) || null;
 }
 
 /**
- * Get active recording for a room
- * @param {number} roomId - Room ID
+ * Get the active recording, if any
  * @returns {object|null} Active recording or null
  */
-export function getActiveRecordingByRoomId(roomId) {
+export function getActiveRecording() {
   const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? AND status = ?'
-  );
-  return stmt.get(roomId, 'recording');
+  return db.prepare(
+    `SELECT ${RECORDING_COLUMNS} FROM recordings WHERE status = ? ORDER BY started_at DESC LIMIT 1`
+  ).get('recording') || null;
 }
 
 /**
@@ -50,7 +63,7 @@ export function getActiveRecordingByRoomId(roomId) {
 export function listActiveRecordings() {
   const db = getDatabase();
   return db.prepare(
-    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE status = ? ORDER BY started_at ASC'
+    `SELECT ${RECORDING_COLUMNS} FROM recordings WHERE status = ? ORDER BY started_at ASC`
   ).all('recording');
 }
 
@@ -64,38 +77,37 @@ export function listActiveRecordings() {
 export function updateRecordingStatus(id, status, stoppedAt = null) {
   const db = getDatabase();
   if (stoppedAt) {
-    const stmt = db.prepare('UPDATE recordings SET status = ?, stopped_at = ? WHERE id = ?');
-    stmt.run(status, stoppedAt, id);
+    db.prepare('UPDATE recordings SET status = ?, stopped_at = ? WHERE id = ?').run(status, stoppedAt, id);
   } else {
-    const stmt = db.prepare('UPDATE recordings SET status = ? WHERE id = ?');
-    stmt.run(status, id);
+    db.prepare('UPDATE recordings SET status = ? WHERE id = ?').run(status, id);
   }
   return getRecordingById(id);
 }
 
 /**
- * List recordings for a room
- * @param {number} roomId - Room ID
+ * List all recordings, newest first
  * @returns {array} Array of recording objects
  */
-export function listRecordingsByRoomId(roomId) {
+export function listRecordings() {
   const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, room_id, event_id, folder_name, status, started_at, stopped_at FROM recordings WHERE room_id = ? ORDER BY started_at DESC'
-  );
-  return stmt.all(roomId);
+  return db.prepare(`SELECT ${RECORDING_COLUMNS} FROM recordings ORDER BY started_at DESC`).all();
 }
 
 /**
- * Mark all active recordings as error (for server restart recovery)
- * @returns {number} Number of recordings marked as error
+ * Rename a recording's event and keep its transcription sessions in step.
+ * @param {number} id - Recording ID
+ * @param {string} eventName - New, already-normalized event name
+ * @returns {object|null} Updated recording or null if not found
  */
-export function markActiveRecordingsAsError() {
+export function renameRecording(id, eventName) {
   const db = getDatabase();
-  const now = new Date().toISOString();
-  const stmt = db.prepare('UPDATE recordings SET status = ?, stopped_at = ? WHERE status = ?');
-  const result = stmt.run('error', now, 'recording');
-  return result.changes;
+  const rename = db.transaction(() => {
+    const result = db.prepare('UPDATE recordings SET event_name = ? WHERE id = ?').run(eventName, id);
+    if (result.changes === 0) return false;
+    db.prepare('UPDATE transcription_sessions_v2 SET event_name = ? WHERE recording_id = ?').run(eventName, id);
+    return true;
+  });
+  return rename() ? getRecordingById(id) : null;
 }
 
 // ============ Recording Tracks ============
@@ -119,31 +131,9 @@ export function createRecordingTrack(recordingId, channelName, producerId, produ
   return getRecordingTrackById(result.lastInsertRowid);
 }
 
-/**
- * Get recording track by ID
- * @param {number} id - Track ID
- * @returns {object|null} Track object or null
- */
-export function getRecordingTrackById(id) {
+function getRecordingTrackById(id) {
   const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, recording_id, channel_name, producer_id, producer_name, file_path, status, started_at, stopped_at FROM recording_tracks WHERE id = ?'
-  );
-  return stmt.get(id);
-}
-
-/**
- * Get recording track by producer ID
- * @param {number} recordingId - Recording ID
- * @param {string} producerId - Mediasoup producer ID
- * @returns {object|null} Track object or null
- */
-export function getRecordingTrackByProducerId(recordingId, producerId) {
-  const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, recording_id, channel_name, producer_id, producer_name, file_path, status, started_at, stopped_at FROM recording_tracks WHERE recording_id = ? AND producer_id = ?'
-  );
-  return stmt.get(recordingId, producerId);
+  return db.prepare(`SELECT ${TRACK_COLUMNS} FROM recording_tracks WHERE id = ?`).get(id) || null;
 }
 
 /**
@@ -156,11 +146,9 @@ export function getRecordingTrackByProducerId(recordingId, producerId) {
 export function updateRecordingTrackStatus(id, status, stoppedAt = null) {
   const db = getDatabase();
   if (stoppedAt) {
-    const stmt = db.prepare('UPDATE recording_tracks SET status = ?, stopped_at = ? WHERE id = ?');
-    stmt.run(status, stoppedAt, id);
+    db.prepare('UPDATE recording_tracks SET status = ?, stopped_at = ? WHERE id = ?').run(status, stoppedAt, id);
   } else {
-    const stmt = db.prepare('UPDATE recording_tracks SET status = ? WHERE id = ?');
-    stmt.run(status, id);
+    db.prepare('UPDATE recording_tracks SET status = ? WHERE id = ?').run(status, id);
   }
   return getRecordingTrackById(id);
 }
@@ -172,10 +160,9 @@ export function updateRecordingTrackStatus(id, status, stoppedAt = null) {
  */
 export function listTracksByRecordingId(recordingId) {
   const db = getDatabase();
-  const stmt = db.prepare(
-    'SELECT id, recording_id, channel_name, producer_id, producer_name, file_path, status, started_at, stopped_at FROM recording_tracks WHERE recording_id = ? ORDER BY started_at ASC'
-  );
-  return stmt.all(recordingId);
+  return db.prepare(
+    `SELECT ${TRACK_COLUMNS} FROM recording_tracks WHERE recording_id = ? ORDER BY started_at ASC`
+  ).all(recordingId);
 }
 
 /**
@@ -186,23 +173,8 @@ export function listTracksByRecordingId(recordingId) {
 export function stopAllTracksForRecording(recordingId) {
   const db = getDatabase();
   const now = new Date().toISOString();
-  const stmt = db.prepare('UPDATE recording_tracks SET status = ?, stopped_at = ? WHERE recording_id = ? AND status = ?');
-  const result = stmt.run('stopped', now, recordingId, 'recording');
+  const result = db.prepare(
+    'UPDATE recording_tracks SET status = ?, stopped_at = ? WHERE recording_id = ? AND status = ?'
+  ).run('stopped', now, recordingId, 'recording');
   return result.changes;
 }
-
-export default {
-  createRecording,
-  getRecordingById,
-  getActiveRecordingByRoomId,
-  listActiveRecordings,
-  updateRecordingStatus,
-  listRecordingsByRoomId,
-  markActiveRecordingsAsError,
-  createRecordingTrack,
-  getRecordingTrackById,
-  getRecordingTrackByProducerId,
-  updateRecordingTrackStatus,
-  listTracksByRecordingId,
-  stopAllTracksForRecording
-};

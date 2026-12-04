@@ -9,14 +9,13 @@ import mediasoup from 'mediasoup';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import { initDatabase, getDatabase } from './db/database.js';
-import { registerApiRoutes } from './routes/api.js';
-import { getRoomBySlug, getRoomById, listAllRooms, createRoom } from './db/models/room.js';
-import { verifyPublisherToken, getPublisherById, listPublishersByRoom } from './db/models/publisher.js';
-import { getRoomLanguages } from './db/models/room.js';
-import { initRecorder, recoverRecordingSessions, isRecording, addProducerToRecording, removeProducerFromRecording, getRecordingStatus, getActiveRecordings, waitForRecordingFinalization } from './recording/recorder.js';
+import { initDatabase } from './db/database.js';
+import { registerApiRoutes, recordingStatusWithTranscription } from './routes/api.js';
+import { getPublisherById } from './db/models/publisher.js';
+import { getChannels } from './db/models/settings.js';
+import { initRecorder, recoverRecordingSessions, isRecording, addProducerToRecording, removeProducerFromRecording, getRecordingStatus, waitForRecordingFinalization } from './recording/recorder.js';
 import TranscriptionRuntime from './transcription/runtime.js';
-import { registerAuthRoutes, currentSession, requireAdmin, canAccessRoom } from './auth.js';
+import { registerAuthRoutes, currentSession, isSessionActive, bindSocketToSession } from './auth.js';
 
 // ES module equivalent for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -41,36 +40,6 @@ function getPublicDir() {
   return devPath;
 }
 
-function getRnnoiseAssetsDir() {
-  const candidatePaths = [
-    path.join(__dirname, '..', 'node_modules', '@sapphi-red', 'web-noise-suppressor', 'dist'),
-    path.join(process.cwd(), 'node_modules', '@sapphi-red', 'web-noise-suppressor', 'dist')
-  ];
-
-  for (const candidate of candidatePaths) {
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
-
-// Built Svelte/Vite output (separate frontend package). Null when not built.
-function getFrontendDistDir() {
-  const candidatePaths = [
-    path.join(__dirname, '..', 'dist', 'frontend'),
-    path.join(process.cwd(), 'dist', 'frontend')
-  ];
-
-  for (const candidate of candidatePaths) {
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-
-  return null;
-}
 
 // Create fastify instance
 const fastify = Fastify({
@@ -81,7 +50,7 @@ let transcriptionRuntime = null;
 
 const CAPTIVE_SUCCESS_BODY = '<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>';
 const CAPTIVE_RELEASE_TTL_MS = Number.parseInt(process.env.CAPTIVE_RELEASE_TTL_MS || '600000', 10);
-const CAPTIVE_PORTAL_PATH = process.env.CAPTIVE_PORTAL_PATH || '/room/main/listen';
+const CAPTIVE_PORTAL_PATH = process.env.CAPTIVE_PORTAL_PATH || '/';
 const captiveReleasedClients = new Map();
 
 function getCaptiveClientKey(request) {
@@ -168,25 +137,12 @@ Success
     .send(html);
 }
 
-function registerSharedHttpSurface(fastifyInstance) {
-  const rnnoiseAssetsDir = getRnnoiseAssetsDir();
-  if (rnnoiseAssetsDir) {
-    fastifyInstance.register(fastifyStatic, {
-      root: rnnoiseAssetsDir,
-      prefix: '/vendor/web-noise-suppressor/',
-      decorateReply: false
-    });
-  } else {
-    console.warn('RNNoise assets not found in node_modules. Publisher RNNoise toggle will fallback to browser suppression.');
-  }
-
-  fastifyInstance.get('/', async (request, reply) => {
-    const mainRoom = getRoomBySlug('main');
-    if (!mainRoom) {
-      return reply.sendFile('index.html');
-    }
-    return reply.redirect('/room/main/listen');
-  });
+// Pages: the listener at / and the studio. Only the plain-HTTP server moves studio visitors to
+// HTTPS; httpsRedirectTarget cannot tell a direct TLS request apart, so the HTTPS server must not.
+function registerPageRoutes(fastifyInstance, { redirectStudioToHttps }) {
+  fastifyInstance.get('/', async (request, reply) => reply.sendFile('index.html'));
+  fastifyInstance.get('/studio', redirectStudioToHttps ? { preHandler: requireSecureContext } : {},
+    async (request, reply) => reply.sendFile('studio.html'));
 }
 
 function registerCaptivePortalRoutes(fastifyInstance) {
@@ -227,23 +183,11 @@ const dbPath = process.env.DB_PATH || './soundcast.db';
 initDatabase(dbPath);
 console.log('Database initialized');
 
-// Auto-create a default "main" room if it doesn't exist yet.
-const existingMainRoom = getRoomBySlug('main');
-if (!existingMainRoom) {
-  createRoom({ name: 'Main', slug: 'main' });
-  console.log('Created default "main" room');
-}
-
-// Room-level TURN/STUN settings were removed; use a single runtime default.
+// No TURN/STUN servers are configured; clients use host candidates.
 const DEFAULT_ICE_SERVERS = [];
 
 // Transcription runtime (sidecar + Yjs) is shared across HTTP/HTTPS servers.
-transcriptionRuntime = new TranscriptionRuntime({
-  fastify,
-  verifyPublisherToken,
-  getRoomBySlug,
-  getRoomById
-});
+transcriptionRuntime = new TranscriptionRuntime({ fastify });
 
 // Fastify setup - serve static files
 const publicDir = getPublicDir();
@@ -253,20 +197,7 @@ fastify.register(fastifyStatic, {
   root: publicDir,
   prefix: '/' // optional: default '/'
 });
-registerSharedHttpSurface(fastify);
-
-const frontendDistDir = getFrontendDistDir();
-if (frontendDistDir) {
-  // Built Svelte entries + assets under /app to avoid a second wildcard static root.
-  fastify.register(fastifyStatic, {
-    root: frontendDistDir,
-    prefix: '/app/',
-    decorateReply: false
-  });
-  console.log('Serving built frontend from:', frontendDistDir, 'at /app/');
-} else {
-  console.warn('Built frontend not found at dist/frontend. Svelte pages will be unavailable.');
-}
+registerPageRoutes(fastify, { redirectStudioToHttps: true });
 
 // Register WebSocket plugin
 fastify.register(fastifyWebsocket, {
@@ -300,48 +231,6 @@ async function requireSecureContext(request, reply) {
   const target = httpsRedirectTarget(request);
   if (target) return reply.redirect(target);
 }
-
-// Room-specific HTML routes
-fastify.get('/room/:slug/publish', { preHandler: requireSecureContext }, async (request, reply) => {
-  const { slug } = request.params;
-
-  // Verify room exists
-  const room = getRoomBySlug(slug);
-  if (!room) {
-    return reply.code(404).send('Room not found');
-  }
-
-  return reply.sendFile('room-publish.html');
-});
-
-fastify.get('/room/:slug/listen', async (request, reply) => {
-  const { slug } = request.params;
-
-  // Verify room exists
-  const room = getRoomBySlug(slug);
-  if (!room) {
-    return reply.code(404).send('Room not found');
-  }
-
-  return reply.sendFile('index.html');
-});
-
-// Admin dashboard
-fastify.get('/admin', { preHandler: requireAdmin }, async (request, reply) => {
-  return reply.sendFile('admin.html');
-});
-fastify.get('/admin.html', { preHandler: requireAdmin }, async (request, reply) => reply.sendFile('admin.html'));
-
-fastify.get('/studio', { preHandler: requireSecureContext }, async (request, reply) => reply.sendFile('studio.html'));
-
-// Opt-in Svelte listener page. The default /room/:slug/listen above serves the HTML listener.
-fastify.get('/room/:slug/listen-v2', async (request, reply) => {
-  const { slug } = request.params;
-  const room = getRoomBySlug(slug);
-  if (!room) return reply.code(404).send('Room not found');
-  if (!frontendDistDir) return reply.code(503).send('Frontend not built');
-  return reply.redirect(`/app/listener/index.html?room=${encodeURIComponent(slug)}`);
-});
 
 // mediasoup configuration
 const mediasoupConfig = {
@@ -403,289 +292,75 @@ const clients = new Map();
 
 // Admin WebSocket connections
 const adminClients = new Map(); // socket -> authenticated session
-// Active room publisher sockets keyed by publisher DB id
-const roomPublisherClients = new Map();
-// In-memory chat history by publisher id
-const publisherChatHistory = new Map();
-
-function pushPublisherChatMessage(publisherId, message) {
-  if (!publisherChatHistory.has(publisherId)) {
-    publisherChatHistory.set(publisherId, []);
-  }
-  const history = publisherChatHistory.get(publisherId);
-  history.push(message);
-  if (history.length > 100) {
-    history.splice(0, history.length - 100);
-  }
-}
-
-function getPublisherChatHistory(publisherId) {
-  return publisherChatHistory.get(publisherId) || [];
-}
-
-// Room-wide chat. scope 'room' reaches everyone in the room (studio team and publishers);
+// Team chat. scope 'everyone' reaches everyone signed in to the studio;
 // scope 'admin' reaches owner sessions plus the sender.
-const ROOM_CHAT_SCOPES = new Set(['room', 'admin']);
-const roomChatHistory = new Map(); // roomSlug -> messages
+const CHAT_SCOPES = new Set(['everyone', 'admin']);
+const chatHistory = [];
 
-function canSeeRoomChat(viewer, message) {
-  if (message.scope === 'room') return true;
-  if (viewer.role === 'admin') return true;
-  if (viewer.sessionId && viewer.sessionId === message.senderSessionId) return true;
-  return Boolean(viewer.publisherId && viewer.publisherId === message.senderPublisherId);
+function canSeeChat(session, message) {
+  return message.scope === 'everyone' || session.role === 'admin' || session.id === message.senderSessionId;
 }
 
-function publicRoomChatMessage(message) {
+function publicChatMessage(message) {
   const { senderSessionId, ...visible } = message;
   return visible;
 }
 
-function visibleRoomChatHistory(roomSlug, viewer) {
-  return (roomChatHistory.get(roomSlug) || [])
-    .filter(message => canSeeRoomChat(viewer, message))
-    .map(publicRoomChatMessage);
+function visibleChatHistory(session) {
+  return chatHistory.filter(message => canSeeChat(session, message)).map(publicChatMessage);
 }
 
-function sendRoomChatMessage({ roomSlug, scope, text, sender, senderName, senderSessionId = null, senderPublisherId = null }) {
+function sendChatMessage({ scope, text, sender, senderName, senderSessionId }) {
   const body = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
-  if (!body || !ROOM_CHAT_SCOPES.has(scope)) return;
-  const message = {
-    id: uuidv4(),
-    roomSlug,
-    scope,
-    sender,
-    senderName,
-    senderPublisherId,
-    senderSessionId,
-    text: body,
-    timestamp: new Date().toISOString()
-  };
-  if (!roomChatHistory.has(roomSlug)) roomChatHistory.set(roomSlug, []);
-  const history = roomChatHistory.get(roomSlug);
-  history.push(message);
-  if (history.length > 200) history.splice(0, history.length - 200);
+  if (!body || !CHAT_SCOPES.has(scope)) return;
+  const message = { id: uuidv4(), scope, sender, senderName, senderSessionId, text: body, timestamp: new Date().toISOString() };
+  chatHistory.push(message);
+  if (chatHistory.length > 200) chatHistory.splice(0, chatHistory.length - 200);
 
-  const payload = JSON.stringify({ type: 'room-chat-message', data: publicRoomChatMessage(message) });
+  const payload = JSON.stringify({ type: 'chat-message', data: publicChatMessage(message) });
   for (const [socket, session] of adminClients) {
-    if (!canAccessRoom(session, roomSlug) || !canSeeRoomChat({ role: session.role, sessionId: session.id }, message)) continue;
-    try { socket.send(payload); } catch (e) { fastify.log.error(`Failed sending room chat to studio: ${e.message}`); }
-  }
-  for (const client of roomPublisherClients.values()) {
-    if (client.roomSlug !== roomSlug || !canSeeRoomChat({ role: 'publisher', publisherId: client.publisherId }, message)) continue;
-    try { client.socket.send(payload); } catch (e) { fastify.log.error(`Failed sending room chat to publisher: ${e.message}`); }
+    if (!isSessionActive(session) || !canSeeChat(session, message)) continue;
+    try { socket.send(payload); } catch (e) { fastify.log.error(`Failed sending chat to studio: ${e.message}`); }
   }
 }
 
-function broadcastAdminMessage(payload) {
-  if (adminClients.size === 0) return;
-  for (const [socket, session] of adminClients) {
-    if (payload?.data?.roomSlug && !canAccessRoom(session, payload.data.roomSlug)) continue;
-    try {
-      socket.send(JSON.stringify(payload));
-    } catch (e) {
-      fastify.log.error(`Failed sending admin message: ${e.message}`);
-    }
+function countUniqueListeners(channel) {
+  const listeners = new Set();
+  for (const consumer of channel?.consumers?.values() || []) {
+    if (consumer.clientId) listeners.add(consumer.clientId);
   }
+  return listeners.size;
 }
 
-// Broadcast updated channel list to all clients
-function broadcastChannelList() {
-  const list = Array.from(channels.keys());
-  for (const [clientId, client] of clients.entries()) {
-    // In newer versions of fastify-websocket, the connection is the socket
-    client.socket.send(JSON.stringify({
-      action: 'channel-list',
-      data: list
-    }));
-  }
+function channelStats(channelName) {
+  const channel = channels.get(channelName);
+  return { publishers: countActivePublishers(channel), subscribers: countUniqueListeners(channel) };
 }
 
-// Get channel stats across all rooms.
+function isChannelLive(channelName) {
+  return countActivePublishers(channels.get(channelName)) > 0;
+}
+
+// Live counts for every configured channel, plus any channel still broadcasting after its language was removed.
 function getAllChannelStats() {
   const stats = {};
-  const rooms = listAllRooms();
-
-  for (const room of rooms) {
-    stats[room.slug] = {};
-    const publishers = listPublishersByRoom(room.id);
-    const channelNames = [...new Set(publishers.map(p => p.channel_name))];
-
-    for (const channelName of channelNames) {
-      // Full channel ID format used by SFU: "roomSlug:channelName"
-      const fullChannelId = `${room.slug}:${channelName}`;
-
-      // Helper to count unique listeners in a channel
-      function countUniqueListeners(ch) {
-        const uniqueListeners = new Set();
-        if (ch.consumers) {
-          for (const [consumerId, consumer] of ch.consumers) {
-            if (consumer.clientId) {
-              uniqueListeners.add(consumer.clientId);
-            }
-          }
-        }
-        return uniqueListeners.size;
-      }
-
-      // Check channels Map (try both full and legacy formats)
-      if (channels.has(fullChannelId)) {
-        const ch = channels.get(fullChannelId);
-        stats[room.slug][channelName] = {
-          publishers: countActivePublishers(ch),
-          subscribers: countUniqueListeners(ch)
-        };
-      } else if (channels.has(channelName)) {
-        // Fallback to legacy format
-        const ch = channels.get(channelName);
-        stats[room.slug][channelName] = {
-          publishers: countActivePublishers(ch),
-          subscribers: countUniqueListeners(ch)
-        };
-      } else {
-        stats[room.slug][channelName] = { publishers: 0, subscribers: 0 };
-      }
-    }
+  for (const name of getChannels()) stats[name] = channelStats(name);
+  for (const name of channels.keys()) {
+    if (!stats[name] && isChannelLive(name)) stats[name] = channelStats(name);
   }
   return stats;
 }
 
-// Get recording status for all rooms
-function getAllRecordingStatus() {
-  const recordingStats = {};
-  const rooms = listAllRooms();
-
-  for (const room of rooms) {
-    const status = getRecordingStatus(room.id);
-    const transcriptionStatus = transcriptionRuntime ? transcriptionRuntime.getRoomTranscriptionStatus(room.id) : null;
-    if (status) {
-      recordingStats[room.slug] = {
-        ...status,
-        transcriptionActive: Boolean(transcriptionStatus),
-        transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-        eventName: status.eventName || transcriptionStatus?.eventName || null,
-        modelName: transcriptionStatus?.modelName || null,
-        sidecarMode: transcriptionStatus?.sidecarMode || null,
-        sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
-        sidecarCapacity: transcriptionStatus?.sidecarCapacity || null,
-        sidecarOverflow: Boolean(transcriptionStatus?.sidecarOverflow)
-      };
-    } else {
-      recordingStats[room.slug] = {
-        isRecording: false,
-        transcriptionActive: Boolean(transcriptionStatus),
-        transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-        eventName: transcriptionStatus?.eventName || null,
-        modelName: transcriptionStatus?.modelName || null,
-        sidecarMode: transcriptionStatus?.sidecarMode || null,
-        sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
-        sidecarCapacity: transcriptionStatus?.sidecarCapacity || null,
-        sidecarOverflow: Boolean(transcriptionStatus?.sidecarOverflow)
-      };
-    }
-  }
-  return recordingStats;
-}
-
-// Notify publishers in a room about recording status change
-function notifyPublishersRecordingStatus(roomSlug, payload) {
-  const message = JSON.stringify({
-    type: 'recording-status',
-    ...payload
-  });
-
-  // Find all publishers in this room
-  for (const [clientId, client] of clients) {
-    if (client.isPublisher && client.channelId && client.channelId.startsWith(roomSlug + ':')) {
-      try {
-        client.socket.send(message);
-      } catch (e) {
-        fastify.log.error(`Failed to send recording status to publisher: ${e.message}`);
-      }
-    }
-  }
-}
-
-// Notify admin clients and publishers about recording status change
-function notifyRecordingStatusChange(roomSlug, status) {
-  if (adminClients.size === 0) {
-    notifyPublishersRecordingStatus(roomSlug, status);
-    return;
-  }
-
-  const room = getRoomBySlug(roomSlug);
-  const transcriptionStatus = room && transcriptionRuntime
-    ? transcriptionRuntime.getRoomTranscriptionStatus(room.id)
-    : null;
-  const normalizedStatus = {
-    ...status,
-    transcriptionActive: Boolean(transcriptionStatus),
-    transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-    eventName: status.eventName || transcriptionStatus?.eventName || null,
-    modelName: transcriptionStatus?.modelName || null,
-    sidecarMode: transcriptionStatus?.sidecarMode || null,
-    sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
-    sidecarCapacity: transcriptionStatus?.sidecarCapacity || null,
-    sidecarOverflow: Boolean(transcriptionStatus?.sidecarOverflow)
-  };
-
-  const message = JSON.stringify({
-    type: 'recording-status',
-    roomSlug,
-    ...normalizedStatus
-  });
-
+function sendToStudio(payload) {
+  const message = JSON.stringify(payload);
   for (const [socket, session] of adminClients) {
-    if (!canAccessRoom(session, roomSlug)) continue;
-    try {
-      socket.send(message);
-    } catch (e) {
-      fastify.log.error(`Failed to send recording status to admin: ${e.message}`);
-    }
+    if (!isSessionActive(session)) continue;
+    try { socket.send(message); } catch (e) { fastify.log.error(`Failed sending studio update: ${e.message}`); }
   }
-
-  // Also notify publishers in the room
-  notifyPublishersRecordingStatus(roomSlug, normalizedStatus);
 }
 
-// Find room for a channel name
-// channelId format can be "roomSlug:channelName" (e.g., "sjh2:English") or just "channelName"
-function findRoomForChannel(channelId) {
-  const db = getDatabase();
-
-  // Check if channelId has the "roomSlug:channelName" format
-  const colonIndex = channelId.indexOf(':');
-  if (colonIndex !== -1) {
-    // Parse roomSlug and channelName
-    const roomSlug = channelId.substring(0, colonIndex);
-    const channelName = channelId.substring(colonIndex + 1);
-
-    // Look up by room slug and channel name
-    const stmt = db.prepare(`
-      SELECT r.id as room_id, r.slug
-      FROM rooms r
-      JOIN publishers p ON p.room_id = r.id
-      WHERE r.slug = ? AND p.channel_name = ?
-      LIMIT 1
-    `);
-    return stmt.get(roomSlug, channelName);
-  }
-
-  // Fallback: query by channel_name directly (legacy format)
-  const stmt = db.prepare(`
-    SELECT r.id as room_id, r.slug
-    FROM rooms r
-    JOIN publishers p ON p.room_id = r.id
-    WHERE p.channel_name = ?
-    LIMIT 1
-  `);
-  return stmt.get(channelId);
-}
-
-// Extract short channel name from full channel ID
-// "roomSlug:channelName" -> "channelName", or returns original if no colon
-function getShortChannelName(channelId) {
-  const colonIndex = channelId.indexOf(':');
-  return colonIndex !== -1 ? channelId.substring(colonIndex + 1) : channelId;
+function notifyRecordingStatusChange(status) {
+  sendToStudio({ type: 'recording-status', ...recordingStatusWithTranscription(status, transcriptionRuntime) });
 }
 
 // Remove a producer and any linked consumers from a channel
@@ -746,28 +421,17 @@ function removeProducersForPublisher(channel, { clientId, publisherId = null } =
   return removed;
 }
 
-// Stop recording side effects for removed producers
-async function cleanupProducerSideEffects(channelId, removedProducers) {
-  if (!removedProducers || removedProducers.length === 0 || !channelId) return;
-
-  const channelParts = channelId.split(':');
-  if (channelParts.length >= 2) {
-    const roomSlug = channelParts[0];
-    const room = getRoomBySlug(roomSlug);
-    if (room && isRecording(room.id)) {
-      for (const removed of removedProducers) {
-        try {
-          await removeProducerFromRecording(room.id, removed.producerId);
-        } catch (err) {
-          fastify.log.error(`Failed to remove stale producer from recording: ${err.message}`);
-        }
-        if (transcriptionRuntime && transcriptionRuntime.getRoomSession(room.id)) {
-          transcriptionRuntime.unregisterProducerStream(room.id, removed.producerId);
-        }
-      }
+// Stop recording and transcription for producers that left while a recording runs.
+async function stopRecordingProducers(producerIds) {
+  if (!isRecording()) return;
+  for (const producerId of producerIds) {
+    try {
+      await removeProducerFromRecording(producerId);
+    } catch (err) {
+      fastify.log.error(`Failed to remove producer from recording: ${err.message}`);
     }
+    if (transcriptionRuntime?.getSession()) transcriptionRuntime.unregisterProducerStream(producerId);
   }
-
 }
 
 function countActivePublishers(channel) {
@@ -783,52 +447,10 @@ function countActivePublishers(channel) {
   return count;
 }
 
-// Notify admins about channel updates
-function notifyAdmins(channelId, source = 'main') {
-  const roomInfo = findRoomForChannel(channelId);
-  if (!roomInfo) return;
+// Push a channel's live counts to the studio.
+function notifyAdmins(channelName) {
   if (adminClients.size === 0) return;
-
-  // Get current stats for this channel
-  let channelStats;
-  if (source === 'main' && channels.has(channelId)) {
-    const ch = channels.get(channelId);
-    // Count unique listeners (by clientId) to match what publishers see
-    const uniqueListeners = new Set();
-    if (ch.consumers) {
-      for (const [consumerId, consumer] of ch.consumers) {
-        if (consumer.clientId) {
-          uniqueListeners.add(consumer.clientId);
-        }
-      }
-    }
-    channelStats = {
-      publishers: countActivePublishers(ch),
-      subscribers: uniqueListeners.size
-    };
-  } else {
-    channelStats = { publishers: 0, subscribers: 0 };
-  }
-
-  // Use short channel name for the update (frontend expects "English", not "sjh2:English")
-  const shortChannelName = getShortChannelName(channelId);
-
-  const update = {
-    type: 'channel-update',
-    roomSlug: roomInfo.slug,
-    channelName: shortChannelName,
-    publishers: channelStats.publishers,
-    subscribers: channelStats.subscribers
-  };
-
-  for (const [socket, session] of adminClients) {
-    if (!canAccessRoom(session, roomInfo.slug)) continue;
-    try {
-      socket.send(JSON.stringify(update));
-    } catch (e) {
-      fastify.log.error(`Failed to send update to admin: ${e.message}`);
-    }
-  }
+  sendToStudio({ type: 'channel-update', channelName, ...channelStats(channelName) });
 }
 
 // Notify publishers in a channel about listener count changes
@@ -907,7 +529,6 @@ async function registerMainWsRoutes(fastify) {
   fastify.get('/ws', { websocket: true }, (connection, req) => {
     const clientId = uuidv4();
     const session = currentSession(req);
-    const wsPublisher = req.query?.token ? verifyPublisherToken(req.query.token) : null;
     fastify.log.info(`New connection: ${clientId}`);
 
     // Store client info
@@ -928,8 +549,10 @@ async function registerMainWsRoutes(fastify) {
 
     // Add to clients map
     clients.set(clientId, clientInfo);
+    // Studio users' sockets close when they sign out; anonymous listeners have no session.
+    if (session && !bindSocketToSession(session, connection)) return;
 
-    connection.on('message', async (message) => {
+    const handleMessage = async (message) => {
       let payload;
       try {
         payload = JSON.parse(message.toString());
@@ -938,13 +561,9 @@ async function registerMainWsRoutes(fastify) {
         return;
       }
 
-      const { action, data } = payload;
+      const action = payload?.action;
+      const data = payload?.data && typeof payload.data === 'object' ? payload.data : {};
       fastify.log.info(`Received action: ${action} from ${clientId}`);
-
-      if (typeof action === 'string' && action.startsWith('admin-') && session?.role !== 'admin') {
-        connection.send(JSON.stringify({ action: 'error', data: { message: 'Admin sign in required' } }));
-        return;
-      }
 
       switch (action) {
         case 'get-rtpCapabilities':
@@ -954,259 +573,12 @@ async function registerMainWsRoutes(fastify) {
           }));
           break;
 
-        case 'get-channels':
-          connection.send(JSON.stringify({
-            action: 'channel-list',
-            data: Array.from(channels.keys())
-          }));
-          break;
-
-        case 'admin-create-channel':
-          if (!data.channelId || typeof data.channelId !== 'string') {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Invalid channel ID' }
-            }));
-            break;
-          }
-
-          // Create new channel
-          channels.set(data.channelId, {
-            producers: new Map(),
-            consumers: new Map()
-          });
-
-          clientInfo.isAdmin = true;
-          connection.send(JSON.stringify({
-            action: 'channel-created',
-            data: { channelId: data.channelId }
-          }));
-
-          // Broadcast updated channel list
-          broadcastChannelList();
-          break;
-
-        case 'admin-delete-channel':
-          if (!data.channelId || !channels.has(data.channelId)) {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Channel does not exist' }
-            }));
-            break;
-          }
-
-          const channel = channels.get(data.channelId);
-
-          // Close all producer transports
-          for (const [prodId, prodInfo] of channel.producers) {
-            if (prodInfo.transport) {
-              prodInfo.transport.close();
-            }
-            if (prodInfo.producer) {
-              prodInfo.producer.close();
-            }
-          }
-
-          // Close all consumer transports
-          for (const [consumerId, consumer] of channel.consumers) {
-            if (consumer.transport) {
-              consumer.transport.close();
-            }
-
-            // Notify listener about forced disconnect
-            if (consumer.clientId && clients.has(consumer.clientId)) {
-              const listenerClient = clients.get(consumer.clientId);
-              // In newer versions of fastify-websocket, the connection is the socket
-              listenerClient.socket.send(JSON.stringify({
-                action: 'forced-disconnect',
-                data: { reason: 'Channel deleted by admin' }
-              }));
-            }
-          }
-
-          // Remove channel
-          channels.delete(data.channelId);
-
-          clientInfo.isAdmin = true;
-          connection.send(JSON.stringify({
-            action: 'channel-deleted',
-            data: { channelId: data.channelId }
-          }));
-
-          // Broadcast updated channel list
-          broadcastChannelList();
-          break;
-
-        case 'admin-get-channels-subscribers':
-          const channelsData = {};
-
-          for (const [channelId, channel] of channels.entries()) {
-            channelsData[channelId] = Array.from(channel.consumers.entries()).map(([id, consumer]) => ({
-              id,
-              name: consumer.displayName
-            }));
-          }
-
-          clientInfo.isAdmin = true;
-          connection.send(JSON.stringify({
-            action: 'channels-subscribers',
-            data: channelsData
-          }));
-          break;
-
-        case 'admin-remove-subscriber':
-          if (!data.channelId || !data.consumerId ||
-            !channels.has(data.channelId) ||
-            !channels.get(data.channelId).consumers.has(data.consumerId)) {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Invalid channel or consumer ID' }
-            }));
-            break;
-          }
-
-          const targetChannel = channels.get(data.channelId);
-          const consumer = targetChannel.consumers.get(data.consumerId);
-
-          // Close consumer transport
-          if (consumer.transport) {
-            consumer.transport.close();
-          }
-
-          // Notify listener about forced disconnect
-          if (consumer.clientId && clients.has(consumer.clientId)) {
-            const listenerClient = clients.get(consumer.clientId);
-            // In newer versions of fastify-websocket, the connection is the socket directly
-            listenerClient.socket.send(JSON.stringify({
-              action: 'forced-disconnect',
-              data: { reason: 'Removed by admin' }
-            }));
-          }
-
-          // Remove consumer from channel
-          targetChannel.consumers.delete(data.consumerId);
-
-          clientInfo.isAdmin = true;
-          connection.send(JSON.stringify({
-            action: 'subscriber-removed',
-            data: {
-              channelId: data.channelId,
-              consumerId: data.consumerId
-            }
-          }));
-          break;
-
-        case 'admin-get-publishers':
-          const publishers = [];
-          for (const [id, c] of clients.entries()) {
-            if (c.isPublisher) {
-              publishers.push({ id, channelId: c.channelId });
-            }
-          }
-
-          clientInfo.isAdmin = true;
-          connection.send(JSON.stringify({
-            action: 'publishers-list',
-            data: publishers
-          }));
-          break;
-
-        case 'admin-change-publisher-channel':
-          if (!data.publisherId || !data.newChannelId ||
-            !clients.has(data.publisherId) ||
-            !channels.has(data.newChannelId)) {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Invalid publisher or channel ID' }
-            }));
-            break;
-          }
-
-          const publisherClient = clients.get(data.publisherId);
-          if (!publisherClient.isPublisher) {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Target client is not a publisher' }
-            }));
-            break;
-          }
-
-          if (publisherClient.channelId === data.newChannelId) {
-            connection.send(JSON.stringify({
-              action: 'error',
-              data: { message: 'Publisher already in that channel' }
-            }));
-            break;
-          }
-
-          const oldChannelId = publisherClient.channelId;
-          const oldChannel = channels.get(oldChannelId);
-          const newChannel = channels.get(data.newChannelId);
-
-          if (publisherClient.producer) {
-            const { id: prodId, producer } = publisherClient.producer;
-
-            // Remove consumers of this producer from old channel
-            for (const [consumerId, consumer] of oldChannel.consumers) {
-              if (consumer.producerId === prodId) {
-                if (consumer.consumer) consumer.consumer.close();
-                oldChannel.consumers.delete(consumerId);
-
-                if (consumer.clientId && clients.has(consumer.clientId)) {
-                  const listener = clients.get(consumer.clientId);
-                  listener.consumers = listener.consumers.filter(c => c.id !== consumerId);
-                  listener.socket.send(JSON.stringify({ action: 'producer-stopped', data: { producerId: prodId } }));
-                }
-              }
-            }
-
-            // Move producer map entry
-            oldChannel.producers.delete(prodId);
-            newChannel.producers.set(prodId, { transport: publisherClient.transport, producer, clientId: data.publisherId });
-
-            // Create consumers for listeners in the new channel
-            for (const [otherId, otherClient] of clients.entries()) {
-              if (otherClient.isListener && otherClient.channelId === data.newChannelId && otherClient.transport && otherClient.rtpCapabilities) {
-                if (router.canConsume({ producerId: producer.id, rtpCapabilities: otherClient.rtpCapabilities })) {
-                  const newConsumer = await otherClient.transport.consume({ producerId: producer.id, rtpCapabilities: otherClient.rtpCapabilities, paused: false });
-                  const newConsumerId = uuidv4();
-                  otherClient.consumers.push({ id: newConsumerId, consumer: newConsumer, producerId: prodId });
-                  newChannel.consumers.set(newConsumerId, { transport: otherClient.transport, consumer: newConsumer, clientId: otherId, displayName: otherClient.displayName, producerId: prodId });
-
-                  otherClient.socket.send(JSON.stringify({
-                    action: 'consumer-created',
-                    data: [{ id: newConsumerId, producerId: prodId, kind: newConsumer.kind, rtpParameters: newConsumer.rtpParameters }]
-                  }));
-                }
-              }
-            }
-          }
-
-          publisherClient.channelId = data.newChannelId;
-
-          connection.send(JSON.stringify({
-            action: 'publisher-channel-changed',
-            data: { publisherId: data.publisherId, newChannelId: data.newChannelId }
-          }));
-
-          if (clients.has(data.publisherId)) {
-            const pubSocket = clients.get(data.publisherId).socket;
-            pubSocket.send(JSON.stringify({ action: 'admin-channel-changed', data: { channelId: data.newChannelId } }));
-          }
-
-          // Broadcast updated channel list
-          broadcastChannelList();
-          break;
-
         case 'create-publisher-transport':
           {
             const publisherId = Number(data.publisherId);
-            const publisher = publisherId && getDatabase().prepare('SELECT id, room_id, name, channel_name FROM publishers WHERE id = ?').get(publisherId);
-            const room = publisher && getRoomById(publisher.room_id);
-            const permitted = room && data.channelId === `${room.slug}:${publisher.channel_name}` &&
-              ((wsPublisher && wsPublisher.id === publisher.id) ||
-               canAccessRoom(session, room.slug));
-            if (!permitted) {
+            const publisher = publisherId && getPublisherById(publisherId);
+            // Signed-in studio users broadcast as one of the publishers, on that publisher's channel.
+            if (!isSessionActive(session) || !publisher || data.channelId !== publisher.channel_name) {
               connection.send(JSON.stringify({ action: 'error', data: { message: 'Publisher access denied' } }));
               break;
             }
@@ -1227,7 +599,6 @@ async function registerMainWsRoutes(fastify) {
               consumers: new Map()
             });
             fastify.log.info(`Auto-created channel: ${data.channelId}`);
-            broadcastChannelList();
           }
 
           const publisherChannel = channels.get(data.channelId);
@@ -1321,7 +692,7 @@ async function registerMainWsRoutes(fastify) {
             });
             if (removedProducers.length > 0) {
               fastify.log.info(`Removed ${removedProducers.length} stale producer(s) before creating new producer for client ${clientId}`);
-              await cleanupProducerSideEffects(clientInfo.channelId, removedProducers);
+              await stopRecordingProducers(removedProducers.map(removed => removed.producerId));
             }
 
             const producerId = uuidv4();
@@ -1341,30 +712,20 @@ async function registerMainWsRoutes(fastify) {
               data: { id: producerId }
             }));
 
-            // Notify all clients that the channel list has changed
-            broadcastChannelList();
-
             // Notify admins about the new publisher
             notifyAdmins(clientInfo.channelId);
 
-            // Check if recording is active for this room and add producer if so
-            const channelParts = clientInfo.channelId.split(':');
-            if (channelParts.length >= 2) {
-              const roomSlug = channelParts[0];
-              const channelName = channelParts.slice(1).join(':');
-              const room = getRoomBySlug(roomSlug);
-              if (room && isRecording(room.id)) {
-                try {
-                  const trackInfo = await addProducerToRecording(room.id, producerId, channelName, producerInfo);
-                  if (transcriptionRuntime && trackInfo && transcriptionRuntime.getRoomSession(room.id)) {
-                    await transcriptionRuntime.registerProducerStream(room.id, trackInfo);
-                  }
-                  fastify.log.info(`Added producer ${producerId} to active recording for room ${roomSlug}`);
-                } catch (err) {
-                  fastify.log.error(`Failed to add producer to recording: ${err.message}`);
+            // Join an active recording (and its transcription) when one is running
+            if (isRecording()) {
+              try {
+                const trackInfo = await addProducerToRecording(producerId, clientInfo.channelId, producerInfo);
+                if (trackInfo && transcriptionRuntime?.getSession()) {
+                  await transcriptionRuntime.registerProducerStream(trackInfo);
                 }
+                fastify.log.info(`Added producer ${producerId} to active recording`);
+              } catch (err) {
+                fastify.log.error(`Failed to add producer to recording: ${err.message}`);
               }
-
             }
 
             // Create consumers for existing listeners in the same channel
@@ -1441,6 +802,10 @@ async function registerMainWsRoutes(fastify) {
             }));
             break;
           }
+          if (!getChannels().includes(data.channelId) && !isChannelLive(data.channelId)) {
+            connection.send(JSON.stringify({ action: 'error', data: { message: 'Unknown channel' } }));
+            break;
+          }
 
           // Auto-create channel if it doesn't exist (listener will wait for publisher)
           if (!channels.has(data.channelId)) {
@@ -1449,7 +814,6 @@ async function registerMainWsRoutes(fastify) {
               consumers: new Map()
             });
             fastify.log.info(`Auto-created channel for listener: ${data.channelId}`);
-            broadcastChannelList();
           }
 
           const listenerChannel = channels.get(data.channelId);
@@ -1634,20 +998,7 @@ async function registerMainWsRoutes(fastify) {
 
               stopBroadcastChannel.producers.delete(prodId);
 
-              // Stop recording for this producer if recording is active
-              const stopChannelParts = data.channelId.split(':');
-              if (stopChannelParts.length >= 2) {
-                const stopRoomSlug = stopChannelParts[0];
-                const stopRoom = getRoomBySlug(stopRoomSlug);
-                if (stopRoom && isRecording(stopRoom.id)) {
-                  removeProducerFromRecording(stopRoom.id, prodId).catch(err => {
-                    fastify.log.error(`Failed to remove producer from recording: ${err.message}`);
-                  });
-                  if (transcriptionRuntime && transcriptionRuntime.getRoomSession(stopRoom.id)) {
-                    transcriptionRuntime.unregisterProducerStream(stopRoom.id, prodId);
-                  }
-                }
-              }
+              stopRecordingProducers([prodId]);
 
               // Remove related consumers
               for (const [consumerId, consumer] of stopBroadcastChannel.consumers) {
@@ -1666,9 +1017,6 @@ async function registerMainWsRoutes(fastify) {
               clientInfo.producer = null;
               clientInfo.transport = null;
             }
-
-            // Notify all clients that the channel list has changed
-            broadcastChannelList();
 
             // Notify admins about the publisher leaving
             notifyAdmins(data.channelId);
@@ -1727,6 +1075,13 @@ async function registerMainWsRoutes(fastify) {
         default:
           fastify.log.warn('Unknown action', action);
       }
+    };
+    // A bad message must never take the server down.
+    connection.on('message', (message) => {
+      handleMessage(message).catch((error) => {
+        fastify.log.error(`Failed handling ${clientId} message: ${error.message}`);
+        try { connection.send(JSON.stringify({ action: 'error', data: { message: 'Request failed' } })); } catch { }
+      });
     });
 
     // Handle WebSocket connection close
@@ -1748,21 +1103,7 @@ async function registerMainWsRoutes(fastify) {
           }
           channel.producers.delete(prodId);
 
-          // Stop recording for this producer if recording is active
-          const closeChannelParts = clientInfo.channelId.split(':');
-          if (closeChannelParts.length >= 2) {
-            const closeRoomSlug = closeChannelParts[0];
-            const closeRoom = getRoomBySlug(closeRoomSlug);
-            if (closeRoom && isRecording(closeRoom.id)) {
-              removeProducerFromRecording(closeRoom.id, prodId).catch(err => {
-                fastify.log.error(`Failed to remove producer from recording on disconnect: ${err.message}`);
-              });
-              if (transcriptionRuntime && transcriptionRuntime.getRoomSession(closeRoom.id)) {
-                transcriptionRuntime.unregisterProducerStream(closeRoom.id, prodId);
-              }
-            }
-
-          }
+          stopRecordingProducers([prodId]);
 
           for (const [consumerId, consumer] of channel.consumers) {
             if (consumer.producerId === prodId) {
@@ -1810,385 +1151,75 @@ async function registerMainWsRoutes(fastify) {
   });
 }
 
-// Room-based WebSocket endpoints
-async function registerRoomWsRoutes(fastify) {
-  // Listener endpoint: /ws/room/:slug/listen
-  fastify.get('/ws/room/:slug/listen', { websocket: true }, (connection, req) => {
-    const { slug } = req.params;
-    const clientId = uuidv4();
-
-    fastify.log.info(`New listener connection for room: ${slug}, client: ${clientId}`);
-
-    // Verify room exists
-    const room = getRoomBySlug(slug);
-
-    if (!room) {
-      fastify.log.warn(`Room not found: ${slug}`);
-      connection.send(JSON.stringify({
-        type: 'error',
-        data: { message: 'Room not found' }
-      }));
-      connection.close();
-      return;
-    }
-
-    const iceServers = DEFAULT_ICE_SERVERS;
-
-    // Get available channels for this room
-    const channels = getRoomLanguages(room.id);
-
-    // Prepare configuration message with channels
-    const config = {
-      type: 'config',
-      data: {
-        iceServers: iceServers,
-        channels: channels,
-        roomSlug: slug
-      }
-    };
-
-    // Handle messages (WebRTC signaling relay)
-    connection.on('message', async (message) => {
+// Listener config: the channels to offer and ICE servers.
+async function registerListenerWsRoutes(fastify) {
+  fastify.get('/ws/listen', { websocket: true }, (connection) => {
+    connection.on('message', (message) => {
       try {
         const payload = JSON.parse(message.toString());
-
+        // Sent once the client's handlers are ready (fixes an iOS Safari timing issue).
         if (payload.type === 'get-config') {
-          // Client requests config after handlers are ready (fixes iOS Safari timing issue)
-          connection.send(JSON.stringify(config));
-          fastify.log.info(`Config sent to listener ${clientId} for room ${slug}, channels: ${channels.join(', ')}`);
-        } else if (payload.type === 'webrtc_signal') {
-          // In a full implementation, this would relay to the SFU
-          // For now, we just log it
-          fastify.log.info(`WebRTC signal from listener ${clientId}: ${payload.data.payload.type}`);
+          connection.send(JSON.stringify({ type: 'config', data: { iceServers: DEFAULT_ICE_SERVERS, channels: getChannels() } }));
         }
       } catch (e) {
-        fastify.log.error(`Invalid message from listener ${clientId}: ${e.message}`);
-      }
-    });
-
-    connection.on('close', () => {
-      fastify.log.info(`Listener ${clientId} disconnected from room ${slug}`);
-    });
-  });
-
-  // Publisher endpoint: /ws/room/:slug/publish?token=xxx
-  fastify.get('/ws/room/:slug/publish', { websocket: true }, (connection, req) => {
-    const { slug } = req.params;
-    const token = req.query.token;
-    const clientId = uuidv4();
-
-    fastify.log.info(`New publisher connection for room: ${slug}, client: ${clientId}`);
-
-    // Existing token links remain valid; the studio uses a room session and publisher ID.
-    if (!token && !req.query.publisherId) {
-      fastify.log.warn(`Missing publisher credentials for room ${slug}`);
-      connection.send(JSON.stringify({
-        type: 'error',
-        data: { message: 'Sign in to the studio or use a publisher link' }
-      }));
-      connection.close();
-      return;
-    }
-
-    // Verify publisher token
-    const publisher = token ? verifyPublisherToken(token) : getPublisherById(Number(req.query.publisherId));
-
-    if (!publisher || (!token && !canAccessRoom(currentSession(req), slug))) {
-      fastify.log.warn(`Invalid token for publisher connection to room ${slug}`);
-      connection.send(JSON.stringify({
-        type: 'error',
-        data: { message: 'Invalid token' }
-      }));
-      connection.close();
-      return;
-    }
-
-    // Verify room exists and matches publisher's room
-    const room = getRoomBySlug(slug);
-
-    if (!room) {
-      fastify.log.warn(`Room not found: ${slug}`);
-      connection.send(JSON.stringify({
-        type: 'error',
-        data: { message: 'Room not found' }
-      }));
-      connection.close();
-      return;
-    }
-
-    if (room.id !== publisher.room_id) {
-      fastify.log.warn(`Publisher ${publisher.id} attempted to join wrong room ${slug}`);
-      connection.send(JSON.stringify({
-        type: 'error',
-        data: { message: 'Token not valid for this room' }
-      }));
-      connection.close();
-      return;
-    }
-
-    roomPublisherClients.set(publisher.id, {
-      socket: connection,
-      publisherId: publisher.id,
-      publisherName: publisher.name,
-      roomSlug: slug,
-      roomId: room.id
-    });
-
-    const iceServers = DEFAULT_ICE_SERVERS;
-    const transcriptionStatus = transcriptionRuntime ? transcriptionRuntime.getRoomTranscriptionStatus(room.id) : null;
-
-    const channelsForRoom = getRoomLanguages(room.id);
-
-    // Prepare configuration message with channel name
-    const config = {
-      type: 'config',
-      data: {
-        iceServers: iceServers,
-        channels: channelsForRoom,
-        channelName: publisher.channel_name,
-        publisherId: publisher.id,
-        isRecording: isRecording(room.id),
-        transcriptionActive: Boolean(transcriptionStatus),
-        transcriptionSessionId: transcriptionStatus?.transcriptionSessionId || null,
-        eventName: getRecordingStatus(room.id)?.eventName || transcriptionStatus?.eventName || null,
-        sidecarMode: transcriptionStatus?.sidecarMode || null,
-        sidecarInstanceCount: transcriptionStatus?.sidecarInstanceCount || 0,
-        sidecarCapacity: transcriptionStatus?.sidecarCapacity || null,
-        sidecarOverflow: Boolean(transcriptionStatus?.sidecarOverflow)
-      }
-    };
-
-    // Handle messages (WebRTC signaling relay)
-    connection.on('message', async (message) => {
-      try {
-        if (!token && !canAccessRoom(currentSession(req), slug)) {
-          connection.close(1008, 'Room session expired');
-          return;
-        }
-        const payload = JSON.parse(message.toString());
-
-        if (payload.type === 'get-config') {
-          // Client requests config after handlers are ready (fixes iOS Safari timing issue)
-          connection.send(JSON.stringify(config));
-          fastify.log.info(`Config sent to publisher ${clientId} (${publisher.name}) for room ${slug}, channel: ${publisher.channel_name}`);
-        } else if (payload.type === 'publisher-chat-history-request') {
-          connection.send(JSON.stringify({
-            type: 'publisher-chat-history',
-            data: {
-              messages: getPublisherChatHistory(publisher.id)
-            }
-          }));
-        } else if (payload.type === 'publisher-chat-send') {
-          const text = typeof payload?.data?.text === 'string' ? payload.data.text.trim() : '';
-          if (!text) return;
-          const chatMessage = {
-            id: uuidv4(),
-            roomSlug: slug,
-            publisherId: publisher.id,
-            publisherName: publisher.name,
-            sender: 'publisher',
-            text: text.slice(0, 1000),
-            timestamp: new Date().toISOString()
-          };
-          pushPublisherChatMessage(publisher.id, chatMessage);
-          connection.send(JSON.stringify({
-            type: 'publisher-chat-message',
-            data: chatMessage
-          }));
-          broadcastAdminMessage({
-            type: 'publisher-chat-message',
-            data: chatMessage
-          });
-        } else if (payload.type === 'room-chat-history-request') {
-          connection.send(JSON.stringify({
-            type: 'room-chat-history',
-            data: { roomSlug: slug, messages: visibleRoomChatHistory(slug, { role: 'publisher', publisherId: publisher.id }) }
-          }));
-        } else if (payload.type === 'room-chat-send') {
-          sendRoomChatMessage({
-            roomSlug: slug,
-            scope: payload?.data?.scope,
-            text: payload?.data?.text,
-            sender: 'publisher',
-            senderName: publisher.name,
-            senderPublisherId: publisher.id
-          });
-        } else if (payload.type === 'webrtc_signal') {
-          // In a full implementation, this would relay to the SFU
-          // For now, we just log it
-          fastify.log.info(`WebRTC signal from publisher ${clientId}: ${payload.data.payload.type}`);
-        }
-      } catch (e) {
-        fastify.log.error(`Invalid message from publisher ${clientId}: ${e.message}`);
-      }
-    });
-
-    connection.on('close', () => {
-      fastify.log.info(`Publisher ${clientId} (${publisher.name}) disconnected from room ${slug}`);
-      if (roomPublisherClients.get(publisher.id)?.socket === connection) {
-        roomPublisherClients.delete(publisher.id);
+        fastify.log.error(`Invalid message from listener: ${e.message}`);
       }
     });
   });
 }
 
-// Admin WebSocket endpoint
+// Studio live feed: channel counts, recording status and team chat for signed-in sessions.
 async function registerAdminWsRoutes(fastify) {
-  // Owner and room co-hosts receive live updates scoped to their access.
-  fastify.get('/ws/admin', { websocket: true }, (connection, req) => {
+  fastify.get('/ws/studio', { websocket: true }, (connection, req) => {
     const session = currentSession(req);
     if (!session) {
       connection.close(1008, 'Sign in required');
       return;
     }
-    fastify.log.info('Admin WebSocket connected');
-
+    if (!bindSocketToSession(session, connection)) return;
     adminClients.set(connection, session);
 
-    // Send initial channel stats
-    const stats = session.role === 'admin' ? getAllChannelStats() : { [session.roomSlug]: getAllChannelStats()[session.roomSlug] || {} };
-    connection.send(JSON.stringify({
-      type: 'channel-stats',
-      stats
-    }));
+    const sendSnapshot = () => {
+      connection.send(JSON.stringify({ type: 'channel-stats', stats: getAllChannelStats() }));
+      connection.send(JSON.stringify({ type: 'recording-status', ...recordingStatusWithTranscription(getRecordingStatus(), transcriptionRuntime) }));
+    };
+    sendSnapshot();
 
-    // Send initial recording status for all rooms
-    const recordingStats = session.role === 'admin' ? getAllRecordingStatus() : { [session.roomSlug]: getAllRecordingStatus()[session.roomSlug] || {} };
-    connection.send(JSON.stringify({
-      type: 'recording-stats',
-      stats: recordingStats
-    }));
-
-    connection.on('message', async (message) => {
+    connection.on('message', (message) => {
       try {
         if (!currentSession(req)) {
           connection.close(1008, 'Session expired');
           return;
         }
         const payload = JSON.parse(message.toString());
-
         if (payload.type === 'refresh') {
-          // Send updated stats
-          const stats = session.role === 'admin' ? getAllChannelStats() : { [session.roomSlug]: getAllChannelStats()[session.roomSlug] || {} };
-          connection.send(JSON.stringify({
-            type: 'channel-stats',
-            stats
-          }));
-          // Also send recording status
-          const recordingStats = session.role === 'admin' ? getAllRecordingStatus() : { [session.roomSlug]: getAllRecordingStatus()[session.roomSlug] || {} };
-          connection.send(JSON.stringify({
-            type: 'recording-stats',
-            stats: recordingStats
-          }));
-        } else if (payload.type === 'admin-chat-send') {
-          const publisherId = Number(payload?.data?.publisherId);
-          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
-          const text = typeof payload?.data?.text === 'string' ? payload.data.text.trim() : '';
-          if (!publisherId || !roomSlug || !text) return;
-
-          const room = getRoomBySlug(roomSlug);
-          if (!room || !canAccessRoom(session, roomSlug)) return;
-
-          const db = getDatabase();
-          const pubStmt = db.prepare('SELECT id, name, room_id FROM publishers WHERE id = ?');
-          const publisher = pubStmt.get(publisherId);
-          if (!publisher || publisher.room_id !== room.id) return;
-
-          const chatMessage = {
-            id: uuidv4(),
-            roomSlug,
-            publisherId: publisher.id,
-            publisherName: publisher.name,
-            sender: 'admin',
-            text: text.slice(0, 1000),
-            timestamp: new Date().toISOString()
-          };
-          pushPublisherChatMessage(publisher.id, chatMessage);
-
-          const publisherClient = roomPublisherClients.get(publisher.id);
-          if (publisherClient) {
-            try {
-              publisherClient.socket.send(JSON.stringify({
-                type: 'publisher-chat-message',
-                data: chatMessage
-              }));
-            } catch (e) {
-              fastify.log.error(`Failed sending admin chat message to publisher: ${e.message}`);
-            }
-          }
-
-          broadcastAdminMessage({
-            type: 'publisher-chat-message',
-            data: chatMessage
-          });
-        } else if (payload.type === 'room-chat-send') {
-          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
-          if (!getRoomBySlug(roomSlug) || !canAccessRoom(session, roomSlug)) return;
+          sendSnapshot();
+        } else if (payload.type === 'chat-send') {
           const owner = session.role === 'admin';
           const name = typeof payload?.data?.senderName === 'string' ? payload.data.senderName.trim().slice(0, 80) : '';
-          sendRoomChatMessage({
-            roomSlug,
+          sendChatMessage({
             scope: payload?.data?.scope,
             text: payload?.data?.text,
-            sender: owner ? 'admin' : 'room',
-            senderName: owner ? 'Admin' : (name || 'Room team'),
+            sender: owner ? 'admin' : 'team',
+            senderName: owner ? 'Admin' : (name || 'Team'),
             senderSessionId: session.id
           });
-        } else if (payload.type === 'room-chat-history-request') {
-          // Studio feed: room/admin messages this session may see plus every publisher thread in the room.
-          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
-          if (!getRoomBySlug(roomSlug) || !canAccessRoom(session, roomSlug)) return;
-          const publisherMessages = [];
-          for (const messages of publisherChatHistory.values()) {
-            publisherMessages.push(...messages.filter(message => message.roomSlug === roomSlug));
-          }
-          connection.send(JSON.stringify({
-            type: 'room-chat-history',
-            data: {
-              roomSlug,
-              messages: visibleRoomChatHistory(roomSlug, { role: session.role, sessionId: session.id }),
-              publisherMessages
-            }
-          }));
-        } else if (payload.type === 'admin-chat-history-request') {
-          const publisherId = Number(payload?.data?.publisherId);
-          const roomSlug = typeof payload?.data?.roomSlug === 'string' ? payload.data.roomSlug : '';
-          if (!publisherId || !roomSlug) return;
-
-          const room = getRoomBySlug(roomSlug);
-          if (!room || !canAccessRoom(session, roomSlug)) return;
-
-          const db = getDatabase();
-          const pubStmt = db.prepare('SELECT id, room_id FROM publishers WHERE id = ?');
-          const publisher = pubStmt.get(publisherId);
-          if (!publisher || publisher.room_id !== room.id) return;
-
-          connection.send(JSON.stringify({
-            type: 'publisher-chat-history',
-            data: {
-              roomSlug,
-              publisherId,
-              messages: getPublisherChatHistory(publisherId)
-            }
-          }));
+        } else if (payload.type === 'chat-history-request') {
+          connection.send(JSON.stringify({ type: 'chat-history', data: { messages: visibleChatHistory(session) } }));
         }
       } catch (e) {
-        fastify.log.error(`Invalid message from admin: ${e.message}`);
+        fastify.log.error(`Invalid message from studio: ${e.message}`);
       }
     });
 
-    connection.on('close', () => {
-      fastify.log.info('Admin WebSocket disconnected');
-      adminClients.delete(connection);
-    });
+    connection.on('close', () => adminClients.delete(connection));
   });
-
 }
 
 // Register all WebSocket routes on a Fastify instance
 function registerAllWsRoutes(fastifyInstance) {
   fastifyInstance.register(registerMainWsRoutes);
-  fastifyInstance.register(registerRoomWsRoutes);
+  fastifyInstance.register(registerListenerWsRoutes);
   fastifyInstance.register(registerAdminWsRoutes);
   if (transcriptionRuntime) {
     transcriptionRuntime.registerWsRoute(fastifyInstance);
@@ -2234,7 +1265,7 @@ function createHttpsServer() {
     root: publicDir,
     prefix: '/'
   });
-  registerSharedHttpSurface(fastifyHttps);
+  registerPageRoutes(fastifyHttps, { redirectStudioToHttps: false });
 
   fastifyHttps.register(fastifyWebsocket, {
     options: {
@@ -2244,66 +1275,14 @@ function createHttpsServer() {
 
   fastifyHttps.decorate('transcriptionRuntime', transcriptionRuntime);
   fastifyHttps.decorate('notifyRecordingStatusChange', notifyRecordingStatusChange);
+  fastifyHttps.decorate('isChannelLive', isChannelLive);
   fastifyHttps.register(registerAuthRoutes);
   fastifyHttps.register(registerApiRoutes);
 
   // Register WebSocket routes on HTTPS server
   registerAllWsRoutes(fastifyHttps);
 
-  // Room-specific HTML routes
-  fastifyHttps.get('/room/:slug/publish', async (request, reply) => {
-    const { slug } = request.params;
-    const room = getRoomBySlug(slug);
-    if (!room) {
-      return reply.code(404).send('Room not found');
-    }
-    return reply.sendFile('room-publish.html');
-  });
-
-  fastifyHttps.get('/room/:slug/listen', async (request, reply) => {
-    const { slug } = request.params;
-    const room = getRoomBySlug(slug);
-    if (!room) {
-      return reply.code(404).send('Room not found');
-    }
-    return reply.sendFile('index.html');
-  });
-
-  fastifyHttps.get('/admin', { preHandler: requireAdmin }, async (request, reply) => {
-    return reply.sendFile('admin.html');
-  });
-  fastifyHttps.get('/admin.html', { preHandler: requireAdmin }, async (request, reply) => reply.sendFile('admin.html'));
-
-  fastifyHttps.get('/studio', async (request, reply) => reply.sendFile('studio.html'));
-
   return fastifyHttps;
-}
-
-/**
- * Get recording context for a producer
- * @param {number} roomId - Room ID
- * @param {string} producerId - Producer ID
- * @returns {object|null} Recording context or null
- */
-function getRecordingContextForProducer(roomId, producerId) {
-  if (!isRecording(roomId)) return null;
-
-  const recordings = getActiveRecordings();
-  const session = recordings.get(roomId);
-  if (!session) return null;
-
-  const track = session.tracks.get(producerId);
-  if (!track) return null;
-
-  // Extract baseFilename (remove .ogg extension)
-  const baseFilename = path.basename(track.filePath, '.ogg');
-
-  return {
-    recordingId: session.recordingId,
-    folderPath: session.folderPath,
-    channelName: track.channelName,
-    baseFilename
-  };
 }
 
 // Main async entry point
@@ -2366,7 +1345,7 @@ async function main() {
     onStatusChange: notifyRecordingStatusChange
   });
 
-  const recoveredRecordings = recoverRecordingSessions({ getRoomById });
+  const recoveredRecordings = recoverRecordingSessions();
   fastify.log.info({ ...recoveredRecordings }, 'Recording recovery summary');
   const recoveredTranscriptions = await transcriptionRuntime.recoverTranscriptionSessions();
   fastify.log.info({ ...recoveredTranscriptions }, 'Transcription recovery summary');
@@ -2376,6 +1355,7 @@ async function main() {
   fastify.decorate('mediasoupChannels', channels);
   fastify.decorate('transcriptionRuntime', transcriptionRuntime);
   fastify.decorate('notifyRecordingStatusChange', notifyRecordingStatusChange);
+  fastify.decorate('isChannelLive', isChannelLive);
   fastify.addHook('onClose', async () => {
     if (transcriptionRuntime) {
       await transcriptionRuntime.shutdown();

@@ -54,7 +54,7 @@
     .message-line { padding: 3px 0; line-height: 1.35; }
     .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
     .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: #e8edf8; color: #19345d; }
-    .scope.room { background: #def3e6; color: #1d5e36; }
+    .scope.everyone { background: #def3e6; color: #1d5e36; }
     .scope.admin { background: #fde9d4; color: #8a4510; }
     .recording-state { font-weight: 650; margin: 14px 0 0; }
     .recording-state.live { color: #b3262e; }
@@ -80,6 +80,16 @@
     }
     .spinner { width: 16px; height: 16px; margin-right: 8px; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
+    .transcript-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .transcript-row select { flex: 1; min-width: 220px; }
+    .transcript-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+    .transcript-tab { display: inline-flex; border-radius: 8px; overflow: hidden; }
+    .transcript-tab button { min-height: 36px; padding: 6px 12px; border-radius: 0; background: #e8edf8; color: #19345d; }
+    .transcript-tab button.active { background: #2e54a6; color: white; }
+    .transcript-tab button.restart { background: #f1f3f8; color: #52637c; font-weight: 500; border-left: 1px solid #dce2ec; }
+    .transcript-editor { width: 100%; min-height: 260px; font: inherit; line-height: 1.5; resize: vertical; }
+    .check { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .9rem; min-height: 42px; }
+    .check input { width: auto; min-height: 0; }
     .hidden { display: none !important; }
     @media(max-width: 900px) { .workspace { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
   </style>
@@ -96,6 +106,7 @@
             <p id="recordingState" class="recording-state" role="status">Not recording</p>
             <div id="ownerRecordingControls" class="row hidden" style="margin-top:12px">
               <button id="recordBtn">Start recording</button>
+              <label class="check"><input id="transcribeToggle" type="checkbox" checked> Live transcription</label>
               <div class="field"><label for="eventName">Event name</label><input id="eventName" maxlength="120" placeholder="Name this event any time"></div>
               <button id="saveEventBtn" class="secondary">Save name</button>
             </div>
@@ -112,9 +123,9 @@
   </header>
   <main>
     <form id="loginView" class="card login stack" novalidate>
-      <div><h2>Join the studio</h2><p id="loginHint" class="hint">Use the room code and PIN your organizer gave you. No special link is needed.</p></div>
-      <div class="field"><label for="loginRole">I am joining as</label><select id="loginRole"><option value="room">Room co-host or publisher</option><option value="admin">Owner</option></select></div>
-      <div id="roomLoginFields" class="stack"><div id="loginRoomField" class="field"><label for="loginRoom">Room code</label><input id="loginRoom" autocomplete="off" placeholder="main"></div><div class="field"><label for="loginPin">Room PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div></div>
+      <div><h2>Join the studio</h2><p class="hint">Use the PIN your organizer gave you. No special link is needed.</p></div>
+      <div class="field"><label for="loginRole">I am joining as</label><select id="loginRole"><option value="team">Co-host or publisher</option><option value="admin">Owner</option></select></div>
+      <div id="teamLoginFields" class="field"><label for="loginPin">Team PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div>
       <div id="adminLoginFields" class="field hidden"><label for="loginPassword">Owner password</label><input id="loginPassword" type="password" autocomplete="current-password"></div>
       <button id="loginBtn" type="submit"><span class="spinner hidden" aria-hidden="true"></span><span id="loginBtnLabel">Enter studio</span></button><div id="loginError" class="error" role="alert"></div>
     </form>
@@ -143,15 +154,26 @@
         </section>
       </div>
 
-      <section id="roomCard" class="card">
-        <div class="row">
-          <div id="roomField" class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
-          <div class="field" id="pinField"><label for="roomPin">Room PIN for co-hosts</label><input id="roomPin" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
-          <button id="savePinBtn">Set room PIN</button>
-          <a id="adminToggleBtn" class="button secondary" href="/admin" target="_blank" rel="noopener">Advanced admin</a>
+      <section id="transcriptCard" class="card">
+        <h2>Transcripts</h2>
+        <div class="transcript-row">
+          <select id="transcriptSession" aria-label="Transcript session"><option value="">No sessions</option></select>
+          <button id="transcriptPrevBtn" class="secondary">Newer</button>
+          <button id="transcriptNextBtn" class="secondary">Older</button>
+          <button id="transcriptStopBtn" class="secondary hidden">Stop session</button>
         </div>
-        <p id="roomHint" class="hint">Everyone with this room PIN can enter a broadcast name and help manage this room. Share it privately.</p>
-        <details><summary>Available languages</summary><p class="hint">Add or remove the languages this room can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="roomLanguages">Languages</label><textarea id="roomLanguages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
+        <p id="transcriptStatus" class="hint" role="status">No transcript loaded.</p>
+        <div id="transcriptTabs" class="transcript-tabs"></div>
+        <textarea id="transcriptEditor" class="transcript-editor" placeholder="Live transcript will appear here" aria-label="Transcript"></textarea>
+      </section>
+
+      <section id="teamCard" class="card">
+        <div class="row">
+          <div class="field" id="pinField"><label for="teamPin">Team PIN for co-hosts and publishers</label><input id="teamPin" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
+          <button id="savePinBtn">Set team PIN</button>
+        </div>
+        <p id="pinHint" class="hint">Everyone with this PIN can enter a broadcast name and help run the broadcast. Share it privately.</p>
+        <details><summary>Available languages</summary><p class="hint">Add or remove the languages people can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="languages">Languages</label><textarea id="languages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
         <div id="topStatus" class="status" role="status"></div>
       </section>
 
@@ -170,9 +192,10 @@
   <script src="/js/signaling.js"></script>
   <script src="/js/studio-media.js"></script>
   <script src="/js/api-client.js"></script>
+  <script src="/js/transcript-sync.js"></script>
   <script>
     const $ = id => document.getElementById(id);
-    const state = { auth: null, rooms: [], publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [] };
+    const state = { auth: null, publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [] };
     const publisherMedia = new SoundcastStudioMedia.PublisherMedia({
       onStatus: message => { $('micStatus').textContent = message; renderMediaButtons(); },
       onDevices: (devices, selectedId) => {
@@ -198,13 +221,11 @@
     }
     async function api(path, options = {}) { return window.SoundcastApi.request(path, options); }
     function status(message) { $('topStatus').textContent = message; }
-    function currentRoom() { return $('roomSelect').value; }
+    function isOwner() { return state.auth?.role === 'admin'; }
     function currentPublisher() { return state.publishers.find(p => p.id === state.activePublisherId); }
-    // The room picker only matters once there is more than one room.
-    function renderRoomField() { $('roomField').classList.toggle('hidden', state.rooms.length < 2); }
     function renderLoginRole() {
       const owner = $('loginRole').value === 'admin';
-      $('roomLoginFields').classList.toggle('hidden', owner);
+      $('teamLoginFields').classList.toggle('hidden', owner);
       $('adminLoginFields').classList.toggle('hidden', !owner);
     }
     async function showStudio(auth) {
@@ -214,62 +235,30 @@
       $('logoutBtn').classList.remove('hidden');
       $('liveMenu').classList.remove('hidden');
       $('chatToggle').classList.remove('hidden');
-      const owner = auth.role === 'admin';
-      $('studioView').classList.toggle('owner', owner);
+      const owner = isOwner();
       const savedChatOpen = localStorage.getItem('studioChatOpen');
       setChatOpen(savedChatOpen === null ? window.matchMedia('(min-width: 1100px)').matches : savedChatOpen === 'true');
-      $('pinField').classList.toggle('hidden', !owner);
-      $('savePinBtn').classList.toggle('hidden', !owner);
-      $('adminToggleBtn').classList.toggle('hidden', !owner);
-      $('roomHint').classList.toggle('hidden', !owner);
-      $('ownerRecordingControls').classList.toggle('hidden', !owner);
-      if (owner) {
-        const data = await api('/api/rooms');
-        state.rooms = data.rooms;
-      } else {
-        state.rooms = [{ slug: auth.roomSlug, name: auth.roomSlug }];
-      }
-      $('roomSelect').replaceChildren(...state.rooms.map(room => new Option(room.name, room.slug)));
-      if (owner && state.rooms.some(room => room.slug === 'main')) $('roomSelect').value = 'main';
-      $('roomSelect').disabled = !owner;
-      renderRoomField();
+      for (const id of ['pinField', 'savePinBtn', 'pinHint', 'ownerRecordingControls', 'transcriptStopBtn']) $(id).classList.toggle('hidden', !owner);
       connectLive();
-      await loadRoom();
-    }
-    async function loadRoom() {
-      const slug = currentRoom();
-      if (!slug) return;
-      await Promise.all([publisherMedia.stop(), listenerMedia.stop()]);
-      state.activePublisherId = null;
-      $('micStatus').textContent = 'Choose your name to broadcast.';
-      $('listenStatus').textContent = 'Choose a channel to monitor.';
-      renderMediaButtons();
-      const [data, languageData] = await Promise.all([api(`/api/rooms/${encodeURIComponent(slug)}/publishers`), api(`/api/rooms/${encodeURIComponent(slug)}/languages`)]);
+      const [data, languageData] = await Promise.all([api('/api/publishers'), api('/api/languages')]);
       state.publishers = data.publishers;
       state.languages = languageData.languages;
-      $('roomLanguages').value = state.languages.join(', ');
-      if (state.auth?.role === 'admin') loadRoomPin(slug);
+      $('languages').value = state.languages.join(', ');
+      if (owner) loadTeamPin();
       refreshTeamControls();
-      eventNameDirty = false;
-      requestChatHistory();
-      status(`${state.publishers.length} publisher${state.publishers.length === 1 ? '' : 's'} in ${slug}`);
+      status(`${state.publishers.length} publisher${state.publishers.length === 1 ? '' : 's'}`);
       renderLive();
       renderRecording();
+      loadTranscripts();
     }
     function refreshTeamControls() {
-      const selectedChatTarget = $('chatTarget').value || 'room';
+      const selectedChatTarget = $('chatTarget').value || 'everyone';
       const selectedListenChannel = $('listenChannel').value;
-      const targets = [new Option('Everyone in room', 'room')];
-      if (state.auth?.role !== 'admin') targets.push(new Option('Admin only', 'admin'));
-      if (state.publishers.length) {
-        const group = document.createElement('optgroup');
-        group.label = 'One publisher';
-        group.append(...state.publishers.map(p => new Option(p.name, `publisher:${p.id}`)));
-        targets.push(group);
-      }
+      const targets = [new Option('Everyone', 'everyone')];
+      if (!isOwner()) targets.push(new Option('Owner only', 'admin'));
       $('chatTarget').replaceChildren(...targets);
       $('chatTarget').value = selectedChatTarget;
-      if (!$('chatTarget').value) $('chatTarget').value = 'room';
+      if (!$('chatTarget').value) $('chatTarget').value = 'everyone';
       const channels = state.languages;
       const selectedBroadcastChannel = $('broadcastChannel').value;
       $('broadcastChannel').replaceChildren(new Option('Choose language', ''), ...channels.map(name => new Option(name, name)));
@@ -278,11 +267,10 @@
       if (channels.includes(selectedListenChannel)) $('listenChannel').value = selectedListenChannel;
     }
     function renderLive() {
-      const roomStats = state.stats[currentRoom()] || {};
-      const names = [...new Set([...state.languages, ...Object.keys(roomStats)])];
+      const names = [...new Set([...state.languages, ...Object.keys(state.stats)])];
       $('liveStats').replaceChildren(...names.map(name => {
         const item = document.createElement('div'); item.className = 'live-pill';
-        const counts = roomStats[name] || { publishers: 0, subscribers: 0 };
+        const counts = state.stats[name] || { publishers: 0, subscribers: 0 };
         item.textContent = `${name}: ${counts.publishers} live publisher${counts.publishers === 1 ? '' : 's'}, ${counts.subscribers} listener${counts.subscribers === 1 ? '' : 's'}`;
         return item;
       }));
@@ -291,43 +279,40 @@
     }
     // Header button: recording state, event name and total listeners at a glance.
     function renderLiveMenuSummary() {
-      const recording = state.recording[currentRoom()] || {};
-      const listeners = Object.values(state.stats[currentRoom()] || {}).reduce((sum, counts) => sum + (counts.subscribers || 0), 0);
+      const recording = state.recording;
+      const listeners = Object.values(state.stats).reduce((sum, counts) => sum + (counts.subscribers || 0), 0);
       const parts = [recording.isRecording ? `Recording${recording.eventName ? ` · ${recording.eventName}` : ''}` : 'Not recording', `${listeners} listener${listeners === 1 ? '' : 's'}`];
       $('liveMenuSummary').textContent = parts.join(' · ');
       $('liveMenu').classList.toggle('recording', Boolean(recording.isRecording));
     }
     let eventNameDirty = false;
     function renderRecording() {
-      const recording = state.recording[currentRoom()] || {};
+      const recording = state.recording;
       const active = Boolean(recording.isRecording);
       $('recordBtn').textContent = active ? 'Stop recording' : 'Start recording';
       $('recordBtn').classList.toggle('secondary', active);
+      $('transcribeToggle').disabled = active;
       const name = recording.eventName || '';
       $('recordingState').classList.toggle('live', active);
       $('recordingState').textContent = active
-        ? `● Recording${name ? ` · ${name}` : ''}`
-        : (recording.eventId ? `Not recording · last event: ${name}` : 'Not recording');
-      if (!eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventId ? name : '';
+        ? `● Recording${name ? ` · ${name}` : ''}${recording.transcriptionActive ? ' · transcribing' : ''}`
+        : (recording.recordingId ? `Not recording · last event: ${name}` : 'Not recording');
+      if (!eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.recordingId ? name : '';
       renderLiveMenuSummary();
     }
     function chatLabel(message) {
-      if (message.scope === 'room') return ['room', 'Everyone', `${message.senderName}: `];
-      if (message.scope === 'admin') return ['admin', 'Admin only', `${message.senderName}: `];
-      return message.sender === 'admin'
-        ? ['', `To ${message.publisherName || 'publisher'}`, 'Team: ']
-        : ['', `From ${message.publisherName || 'publisher'}`, ''];
+      return message.scope === 'everyone' ? ['everyone', 'Everyone'] : ['admin', 'Owner only'];
     }
     function renderChat() {
       const nearBottom = $('chatMessages').scrollHeight - $('chatMessages').scrollTop - $('chatMessages').clientHeight < 40;
       if (!state.chat.length) { $('chatMessages').textContent = 'No messages yet.'; return; }
       $('chatMessages').replaceChildren(...state.chat.map(message => {
-        const [scopeClass, scopeText, prefix] = chatLabel(message);
+        const [scopeClass, scopeText] = chatLabel(message);
         const line = document.createElement('div'); line.className = 'message-line';
         const time = document.createElement('time');
         time.textContent = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         const scope = document.createElement('span'); scope.className = `scope ${scopeClass}`; scope.textContent = scopeText;
-        const sender = document.createElement('strong'); sender.textContent = prefix;
+        const sender = document.createElement('strong'); sender.textContent = `${message.senderName}: `;
         line.append(time, scope, sender, document.createTextNode(message.text));
         return line;
       }));
@@ -355,30 +340,29 @@
         $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
       }
     }
-    function requestChatHistory() {
-      state.chat = []; renderChat();
-      if (state.ws?.readyState === WebSocket.OPEN && currentRoom()) state.ws.send(JSON.stringify({ type: 'room-chat-history-request', data: { roomSlug: currentRoom() } }));
-    }
     function connectLive() {
       if (state.ws) state.ws.close();
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${location.host}/ws/admin`);
+      const ws = new WebSocket(`${protocol}//${location.host}/ws/studio`);
       state.ws = ws;
-      ws.onopen = requestChatHistory;
+      ws.onopen = () => { state.chat = []; renderChat(); ws.send(JSON.stringify({ type: 'chat-history-request' })); };
       ws.onmessage = event => {
         const message = JSON.parse(event.data);
         if (message.type === 'channel-stats') { state.stats = message.stats || {}; renderLive(); }
         if (message.type === 'channel-update') {
-          if (!state.stats[message.roomSlug]) state.stats[message.roomSlug] = {};
-          state.stats[message.roomSlug][message.channelName] = { publishers: message.publishers, subscribers: message.subscribers };
+          state.stats[message.channelName] = { publishers: message.publishers, subscribers: message.subscribers };
           renderLive();
         }
-        if (message.type === 'recording-stats') { state.recording = message.stats || {}; renderRecording(); }
-        if (message.type === 'recording-status') { state.recording[message.roomSlug] = message; renderRecording(); }
-        if (message.type === 'room-chat-history' && message.data.roomSlug === currentRoom()) {
-          state.chat = []; addChat([...(message.data.messages || []), ...(message.data.publisherMessages || [])]);
+        if (message.type === 'recording-status') {
+          const previousSessionId = state.recording.transcriptionSessionId;
+          const { type, ...recording } = message;
+          state.recording = recording;
+          renderRecording();
+          if (recording.transcriptionSessionId !== previousSessionId) onTranscriptionSessionChanged();
+          else renderTranscriptTabs();
         }
-        if ((message.type === 'room-chat-message' || message.type === 'publisher-chat-message') && message.data.roomSlug === currentRoom()) {
+        if (message.type === 'chat-history') { state.chat = []; addChat(message.data.messages || []); }
+        if (message.type === 'chat-message') {
           addChat([message.data]);
           if (!chatOpen) { unreadChat++; renderChatBadge(); }
         }
@@ -401,24 +385,18 @@
       setLoginBusy(true);
       try {
         const owner = $('loginRole').value === 'admin';
-        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'room', pin: $('loginPin').value };
-        if (!owner && $('loginRoom').value.trim()) body.room_slug = $('loginRoom').value.trim();
+        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'team', pin: $('loginPin').value };
         const auth = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
         await showStudio(auth);
       } catch (error) { $('loginError').textContent = error.message; }
       setLoginBusy(false);
     });
     $('logoutBtn').addEventListener('click', async () => { await Promise.all([publisherMedia.stop(), listenerMedia.stop()]); await api('/api/auth/logout', { method: 'POST', body: '{}' }); location.reload(); });
-    $('roomSelect').addEventListener('change', loadRoom);
     function sendChat() {
-      const target = $('chatTarget').value, text = $('chatText').value.trim();
+      const text = $('chatText').value.trim();
       if (!text) return;
       if (state.ws?.readyState !== WebSocket.OPEN) return status('Message connection is not ready yet');
-      if (target.startsWith('publisher:')) {
-        state.ws.send(JSON.stringify({ type: 'admin-chat-send', data: { roomSlug: currentRoom(), publisherId: Number(target.split(':')[1]), text } }));
-      } else {
-        state.ws.send(JSON.stringify({ type: 'room-chat-send', data: { roomSlug: currentRoom(), scope: target, text, senderName: $('broadcastName').value.trim() } }));
-      }
+      state.ws.send(JSON.stringify({ type: 'chat-send', data: { scope: $('chatTarget').value, text, senderName: $('broadcastName').value.trim() } }));
       $('chatText').value = '';
     }
     $('sendChatBtn').addEventListener('click', sendChat);
@@ -427,58 +405,66 @@
     $('chatText').addEventListener('keydown', event => { if (event.key === 'Enter') sendChat(); });
     $('eventName').addEventListener('input', () => { eventNameDirty = true; });
     $('recordBtn').addEventListener('click', async () => {
-      const slug = currentRoom(), active = Boolean(state.recording[slug]?.isRecording);
+      const active = Boolean(state.recording.isRecording);
       $('recordBtn').disabled = true;
       try {
         if (!active) {
           // Recording starts immediately; a name typed beforehand is used, otherwise the event gets a dated name to edit later.
-          const body = { enable_transcription: false };
+          const transcribe = $('transcribeToggle').checked;
+          const body = { enable_transcription: transcribe };
           if (eventNameDirty && $('eventName').value.trim()) body.event_name = $('eventName').value.trim();
-          const result = await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/start`, { method: 'POST', body: JSON.stringify(body) });
+          let result;
+          try {
+            result = await api('/api/recordings/start', { method: 'POST', body: JSON.stringify(body) });
+          } catch (error) {
+            throw transcribe ? new Error(`${error.message}. Untick Live transcription to record without it.`) : error;
+          }
           eventNameDirty = false;
-          state.recording[slug] = { ...state.recording[slug], isRecording: true, eventId: result.eventId, eventName: result.eventName };
+          state.recording = { ...state.recording, ...result, isRecording: true };
           renderRecording();
           status('Recording started. You can rename the event any time.');
         } else {
-          await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/stop`, { method: 'POST', body: JSON.stringify({}) });
+          await api('/api/recordings/stop', { method: 'POST', body: JSON.stringify({}) });
           status('Recording stopped');
         }
       } catch (error) { status(error.message); }
       $('recordBtn').disabled = false;
     });
     async function saveEventName() {
-      const slug = currentRoom(), eventId = state.recording[slug]?.eventId, name = $('eventName').value.trim();
+      const recordingId = state.recording.recordingId, name = $('eventName').value.trim();
       if (!name) return status('Enter an event name');
-      if (!eventId) return status('Start recording first. The name you typed will be used.');
+      if (!recordingId) return status('Start recording first. The name you typed will be used.');
       try {
-        const event = await api(`/api/rooms/${encodeURIComponent(slug)}/events/${eventId}`, { method: 'PUT', body: JSON.stringify({ name }) });
+        const saved = await api(`/api/recordings/${recordingId}`, { method: 'PUT', body: JSON.stringify({ event_name: name }) });
         eventNameDirty = false;
-        state.recording[slug] = { ...state.recording[slug], eventName: event.name };
+        state.recording = { ...state.recording, eventName: saved.eventName };
         renderRecording();
         status('Event name saved');
       } catch (error) { status(error.message); }
     }
     $('saveEventBtn').addEventListener('click', saveEventName);
     $('eventName').addEventListener('keydown', event => { if (event.key === 'Enter') saveEventName(); });
-    async function loadRoomPin(slug) {
+    async function loadTeamPin() {
       try {
-        const access = await api(`/api/rooms/${encodeURIComponent(slug)}/access`);
-        if (slug !== currentRoom()) return;
-        $('roomPin').value = access.pin || '';
-        $('roomPin').placeholder = access.pin ? 'At least 6 characters'
+        const access = await api('/api/access');
+        $('teamPin').value = access.pin || '';
+        $('teamPin').placeholder = access.pin ? 'At least 6 characters'
           : access.pinSet ? 'Set before PINs were viewable. Save it again to show it.' : 'No PIN yet. At least 6 characters';
       } catch (error) { status(error.message); }
     }
     $('savePinBtn').addEventListener('click', async () => {
-      try { await api(`/api/rooms/${encodeURIComponent(currentRoom())}/access`, { method: 'PUT', body: JSON.stringify({ pin: $('roomPin').value }) }); await loadRoomPin(currentRoom()); status('Room PIN saved. Co-hosts signed in with the old PIN were signed out.'); }
+      try { await api('/api/access', { method: 'PUT', body: JSON.stringify({ pin: $('teamPin').value }) }); await loadTeamPin(); status('Team PIN saved. People signed in with the old PIN were signed out.'); }
       catch (error) { status(error.message); }
     });
     $('saveLanguagesBtn').addEventListener('click', async () => {
-      const languages = $('roomLanguages').value.split(/[,\n]/).map(value => value.trim()).filter(Boolean);
+      const languages = $('languages').value.split(/[,\n]/).map(value => value.trim()).filter(Boolean);
       try {
-        const result = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/languages`, { method: 'PUT', body: JSON.stringify({ languages }) });
+        const result = await api('/api/languages', { method: 'PUT', body: JSON.stringify({ languages }) });
         state.languages = result.languages;
-        $('roomLanguages').value = state.languages.join(', ');
+        $('languages').value = state.languages.join(', ');
+        // Publishers on removed languages were deleted with them.
+        state.publishers = (await api('/api/publishers')).publishers;
+        if (!currentPublisher()) state.activePublisherId = null;
         refreshTeamControls(); renderLive(); status('Available languages saved');
       } catch (error) { status(error.message); }
     });
@@ -488,18 +474,18 @@
       if (!name || !channel_name) return status('Enter your name and choose a language');
       $('startBroadcastBtn').disabled = true;
       try {
-        let pub = currentPublisher();
+        // Reuse an existing publisher with this name and language instead of adding a row per broadcast.
+        let pub = currentPublisher() || state.publishers.find(p => p.name === name && p.channel_name === channel_name);
+        if (pub) state.activePublisherId = pub.id;
         if (!pub) {
-          pub = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/publishers`, { method: 'POST', body: JSON.stringify({ name, channel_name }) });
+          pub = await api('/api/publishers', { method: 'POST', body: JSON.stringify({ name, channel_name }) });
           state.publishers.push(pub);
           state.activePublisherId = pub.id;
-          refreshTeamControls(); renderLive();
         } else if (pub.name !== name || pub.channel_name !== channel_name) {
-          pub = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
+          pub = await api(`/api/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
           Object.assign(currentPublisher(), pub);
-          refreshTeamControls(); renderLive();
         }
-        await publisherMedia.start({ roomSlug: currentRoom(), publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
+        await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
         micMuted = false;
         $('muteBroadcastBtn').textContent = 'Mute microphone';
       } catch (error) { status(error.message); }
@@ -517,23 +503,204 @@
       const channelName = $('listenChannel').value;
       if (!channelName) return status('Choose a channel to listen to');
       $('listenBtn').disabled = true;
-      try { await listenerMedia.start({ roomSlug: currentRoom(), channelName }); }
+      try { await listenerMedia.start({ channelName }); }
       catch (error) { status(error.message); }
       renderMediaButtons();
     });
     $('stopListenBtn').addEventListener('click', async () => { await listenerMedia.stop(); $('listenStatus').textContent = 'Listening stopped'; renderMediaButtons(); });
     $('listenChannel').addEventListener('change', async () => {
       if (!listenerMedia.active) return;
-      if ($('listenChannel').value) await listenerMedia.start({ roomSlug: currentRoom(), channelName: $('listenChannel').value });
+      if ($('listenChannel').value) await listenerMedia.start({ channelName: $('listenChannel').value });
       else await listenerMedia.stop();
       renderMediaButtons();
     });
-    window.addEventListener('beforeunload', () => { publisherMedia.dispose(); listenerMedia.dispose(); });
-    api('/api/auth/login-options').then(options => {
-      if (options.roomCodeRequired) return;
-      $('loginRoomField').classList.add('hidden');
-      $('loginHint').textContent = 'Use the PIN your organizer gave you. No special link is needed.';
-    }).catch(() => {});
+
+    // ============ Transcripts ============
+    // One session is shown at a time; each channel is a live-synced (Yjs) document.
+    // While the active session is selected, the panel follows new sessions as recordings start.
+    const transcripts = { sessions: [], limit: 20, offset: 0, total: 0, selected: null, followActive: true, channels: [], binding: null, channelName: null, restarting: new Set() };
+    function transcriptStatus(message) { $('transcriptStatus').textContent = message; }
+    function sessionLabel(session) {
+      const started = session.startedAt ? new Date(session.startedAt).toLocaleString() : 'n/a';
+      return `${session.eventName || 'Untitled'} · ${started} · ${session.status}`;
+    }
+    function sessionPrefix() {
+      const session = transcripts.selected;
+      return session ? `${session.eventName || 'Untitled'} (${session.status})` : 'Transcript';
+    }
+    function closeTranscriptBinding() {
+      transcripts.openToken = null;
+      try { transcripts.binding?.destroy(); } catch (error) { console.warn('Failed to close transcript', error); }
+      transcripts.binding = null;
+    }
+    function clearTranscriptView(message) {
+      closeTranscriptBinding();
+      transcripts.channels = [];
+      transcripts.channelName = null;
+      $('transcriptEditor').value = '';
+      renderTranscriptTabs();
+      transcriptStatus(message);
+    }
+    function renderTranscriptSessions() {
+      const select = $('transcriptSession');
+      if (!transcripts.sessions.length) select.replaceChildren(new Option('No sessions', ''));
+      else select.replaceChildren(...transcripts.sessions.map(session => new Option(sessionLabel(session), String(session.id))));
+      select.value = transcripts.selected ? String(transcripts.selected.id) : '';
+      $('transcriptPrevBtn').disabled = transcripts.offset <= 0;
+      $('transcriptNextBtn').disabled = transcripts.offset + transcripts.limit >= transcripts.total;
+      $('transcriptStopBtn').disabled = transcripts.selected?.status !== 'active';
+    }
+    function canRestartChannels() {
+      const selected = transcripts.selected;
+      return Boolean(isOwner() && selected?.status === 'active' && state.recording.transcriptionActive && state.recording.transcriptionSessionId === selected.id);
+    }
+    function renderTranscriptTabs() {
+      const canRestart = canRestartChannels();
+      $('transcriptTabs').replaceChildren(...transcripts.channels.map(channel => {
+        const group = document.createElement('span'); group.className = 'transcript-tab';
+        const open = document.createElement('button');
+        open.textContent = channel;
+        open.classList.toggle('active', channel === transcripts.channelName);
+        open.addEventListener('click', () => openTranscriptChannel(channel));
+        group.append(open);
+        if (canRestart) {
+          const restart = document.createElement('button');
+          restart.className = 'restart';
+          restart.textContent = transcripts.restarting.has(channel) ? 'Restarting…' : 'Restart';
+          restart.title = `Restart transcription for ${channel}`;
+          restart.disabled = transcripts.restarting.has(channel);
+          restart.addEventListener('click', () => restartTranscriptChannel(channel));
+          group.append(restart);
+        }
+        return group;
+      }));
+    }
+    async function loadTranscripts() {
+      try {
+        const data = await api(`/api/transcriptions/sessions?limit=${transcripts.limit}&offset=${transcripts.offset}`);
+        transcripts.sessions = data.sessions || [];
+        transcripts.total = data.pagination?.total || 0;
+        if (!transcripts.sessions.length) {
+          transcripts.selected = null;
+          renderTranscriptSessions();
+          return clearTranscriptView('No transcripts yet. Start a recording with live transcription.');
+        }
+        const activeId = state.recording.transcriptionSessionId || null;
+        const activeVisible = transcripts.sessions.some(session => session.id === activeId);
+        let selectedId = transcripts.selected?.id;
+        if (transcripts.followActive && activeVisible) selectedId = activeId;
+        if (!transcripts.sessions.some(session => session.id === selectedId)) selectedId = activeVisible ? activeId : transcripts.sessions[0].id;
+        await loadTranscriptSession(selectedId);
+      } catch (error) {
+        renderTranscriptSessions();
+        clearTranscriptView(error.message);
+      }
+    }
+    async function loadTranscriptSession(sessionId) {
+      try {
+        const payload = await api(`/api/transcriptions/sessions/${sessionId}`);
+        transcripts.selected = {
+          id: payload.transcriptionSessionId,
+          eventName: payload.eventName,
+          status: payload.status,
+          startedAt: payload.startedAt
+        };
+        if (payload.status === 'active' && state.recording.transcriptionSessionId === payload.transcriptionSessionId) transcripts.followActive = true;
+        renderTranscriptSessions();
+        const channels = [...new Set([...(payload.docs || []).map(doc => doc.channelName).filter(Boolean), ...state.languages])];
+        if (!channels.length) return clearTranscriptView(`${sessionPrefix()} · no channels yet`);
+        transcripts.channels = channels;
+        await openTranscriptChannel(channels.includes(transcripts.channelName) ? transcripts.channelName : channels[0]);
+      } catch (error) {
+        clearTranscriptView(error.message);
+      }
+    }
+    async function waitForTranscriptLib(timeoutMs = 10000) {
+      const start = Date.now();
+      while (!window.SoundcastTranscript) {
+        if (Date.now() - start > timeoutMs) throw new Error('Transcript library failed to load');
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    async function openTranscriptChannel(channelName) {
+      const session = transcripts.selected;
+      if (!session) return;
+      closeTranscriptBinding();
+      transcripts.channelName = channelName;
+      renderTranscriptTabs();
+      const editor = $('transcriptEditor');
+      editor.value = '';
+      editor.placeholder = `Connecting to ${channelName}…`;
+      try {
+        await waitForTranscriptLib();
+        // The active session is followed without an id so the socket keeps tracking it.
+        const sessionId = session.status === 'active' ? null : session.id;
+        // createBinding can report status before it resolves, so stale callbacks are told apart by this token.
+        const token = transcripts.openToken = {};
+        const binding = await window.SoundcastTranscript.createBinding({
+          channelName,
+          sessionId,
+          textarea: editor,
+          onStatus: (linkState, message) => {
+            if (transcripts.openToken !== token) return;
+            if (linkState === 'connected') transcriptStatus(`${sessionPrefix()} · ${channelName} · live sync`);
+            else if (linkState === 'disconnected') transcriptStatus(`${sessionPrefix()} · ${channelName} · disconnected`);
+            else if (linkState === 'error') transcriptStatus(message || `${sessionPrefix()} · ${channelName} · error`);
+          }
+        });
+        if (transcripts.openToken !== token) { binding.destroy(); return; }
+        transcripts.binding = binding;
+        editor.placeholder = 'Live transcript will appear here';
+      } catch (error) {
+        transcriptStatus(`Failed to open ${channelName}: ${error.message}`);
+      }
+    }
+    function onTranscriptionSessionChanged() {
+      if (!state.auth) return;
+      if (state.recording.transcriptionSessionId && (transcripts.followActive || !transcripts.selected)) {
+        transcripts.followActive = true;
+        transcripts.offset = 0;
+      }
+      loadTranscripts();
+    }
+    async function restartTranscriptChannel(channelName) {
+      if (!canRestartChannels() || transcripts.restarting.has(channelName)) return;
+      transcripts.restarting.add(channelName);
+      renderTranscriptTabs();
+      transcriptStatus(`Restarting transcription for ${channelName}…`);
+      try {
+        const payload = await api(`/api/transcriptions/channels/${encodeURIComponent(channelName)}/restart`, { method: 'POST', body: '{}' });
+        status(payload.message || `Restarted transcription for ${channelName}`);
+        await loadTranscriptSession(transcripts.selected.id);
+      } catch (error) {
+        transcriptStatus(error.message || 'Failed to restart transcription');
+      } finally {
+        transcripts.restarting.delete(channelName);
+        renderTranscriptTabs();
+      }
+    }
+    $('transcriptSession').addEventListener('change', () => {
+      const sessionId = Number($('transcriptSession').value);
+      if (!sessionId) return;
+      const selected = transcripts.sessions.find(session => session.id === sessionId);
+      transcripts.followActive = selected?.status === 'active';
+      loadTranscriptSession(sessionId);
+    });
+    $('transcriptPrevBtn').addEventListener('click', () => { transcripts.offset = Math.max(0, transcripts.offset - transcripts.limit); loadTranscripts(); });
+    $('transcriptNextBtn').addEventListener('click', () => { transcripts.offset += transcripts.limit; loadTranscripts(); });
+    $('transcriptStopBtn').addEventListener('click', async () => {
+      const session = transcripts.selected;
+      if (session?.status !== 'active') return;
+      if (!confirm(`Stop transcribing "${session.eventName || 'Untitled'}"? The recording continues.`)) return;
+      try {
+        await api(`/api/transcriptions/sessions/${session.id}/stop`, { method: 'POST', body: JSON.stringify({ reason: 'Stopped from studio' }) });
+        transcripts.followActive = false;
+        await loadTranscripts();
+      } catch (error) { transcriptStatus(error.message || 'Failed to stop transcription'); }
+    });
+
+    window.addEventListener('beforeunload', () => { publisherMedia.dispose(); listenerMedia.dispose(); closeTranscriptBinding(); });
+    renderLoginRole();
     api('/api/auth/me').then(showStudio).catch(() => {});
   </script>
 </body>
