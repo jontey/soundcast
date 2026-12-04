@@ -52,12 +52,18 @@
     .header-side { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
     .quiet {
       border: 0;
+      border-radius: 999px;
       background: transparent;
       color: #d5def0;
       min-height: 40px;
-      padding: 0 8px;
+      padding: 0 12px;
       font-weight: 650;
+      transition: background .15s ease, color .15s ease;
     }
+    @media (hover: hover) { .quiet:hover { color: white; } }
+    /* Toggles that are on (Speak, Messages, Room) read as pressed. */
+    .quiet[aria-pressed="true"], .quiet[aria-expanded="true"] { color: white; background: #ffffff26; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .lamp {
       display: inline-flex;
       align-items: center;
@@ -68,7 +74,9 @@
       background: var(--navy-2);
       font-weight: 650;
       font-size: .92rem;
+      min-width: 0;
     }
+    #lampText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: #8da0c2; flex: none; }
     .lamp.rec .dot { background: #ff4d55; box-shadow: 0 0 0 4px #ff4d5540; }
     .lamp.arming .dot { background: #f0b429; }
@@ -154,6 +162,7 @@
     .go, .unmute { width: 100%; margin-top: 22px; min-height: 64px; border-radius: 14px; background: var(--action); color: white; font-size: 1.15rem; }
     .go:active, .unmute:active, .record:active { transform: scale(.985); }
     .pair { display: grid; grid-template-columns: 1.4fr .8fr; gap: 10px; margin-top: 22px; }
+    .pair .unmute { margin-top: 0; min-height: 64px; }
     .pair button { min-height: 64px; border-radius: 14px; font-size: 1.05rem; }
     .pair .mute { background: var(--soft); color: var(--navy); }
     .pair .stop { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -161,9 +170,12 @@
     .stage.live .kicker { color: #ff8b90; }
     .stage.live .meter { background: #ffffff22; }
     .stage.live .meter-label, .stage.live .mic-line { color: #c9d4ea; }
-    .stage.live .mic-line button { color: white; }
+    .stage.live .mic-line button, .stage.muted .mic-line button { color: white; text-decoration: underline; text-underline-offset: 3px; }
+    .stage.live .pair .stop, .stage.muted .pair .stop { color: white; box-shadow: inset 0 0 0 1.5px #ffffff66; }
     .stage.muted { background: #2c2416; color: white; border-color: #2c2416; }
     .stage.muted .kicker, .stage.muted .meter-label, .stage.muted .mic-line { color: #f0c27a; }
+    .stage.muted .meter { background: #ffffff1f; }
+    .stage.live .mic-devices .hint, .stage.muted .mic-devices .hint { color: inherit; }
     .muted-word { margin: 8px 0 0; font-size: 3rem; line-height: .95; letter-spacing: -.04em; font-weight: 750; }
     .listeners { margin: 10px 0 0; font-size: 1.05rem; }
     .blocked-copy, .failed-copy { margin: 8px 0 0; font-size: 1.05rem; line-height: 1.45; }
@@ -199,8 +211,12 @@
     .channel strong { display: block; font-size: 1rem; }
     .channel span { color: var(--muted); font-size: .9rem; }
     .channel em { font-style: normal; font-weight: 700; color: var(--ink); }
-    .room { display: grid; gap: 18px; }
+    .room { display: grid; gap: 24px; }
+    .room > div, #languageEditor, #listenerLinks { display: grid; gap: 8px; }
+    #listenerLinks { margin-top: 16px; }
     .room h2 { font-size: 1rem; }
+    .room .inline .go { width: auto; margin-top: 0; min-height: 48px; padding: 0 20px; font-size: 1rem; }
+    .room .ghost { justify-self: start; }
     .warn { margin: 0; color: var(--amber); font-size: .92rem; font-weight: 650; }
     .hint { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.45; }
     .link-list { display: grid; gap: 8px; }
@@ -216,7 +232,8 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .chat-sidebar {
       position: fixed;
-      top: 0;
+      /* Below the header, so Record, Stop and Sign out stay reachable with chat open. */
+      top: var(--header-height, 64px);
       right: 0;
       bottom: 0;
       width: min(380px, 100vw);
@@ -262,8 +279,11 @@
     body.role-publisher #sessionArchive { display: none !important; }
     body.role-owner:not(.speaking) #publisherStage { display: none !important; }
     @media (max-width: 720px) {
-      header { align-items: flex-start; flex-direction: column; }
-      .header-side { width: 100%; justify-content: flex-start; }
+      header { align-items: stretch; flex-direction: column; gap: 8px; }
+      .header-side { width: 100%; justify-content: flex-start; gap: 4px; }
+      .lamp { flex: 1 1 100%; }
+      .quiet { padding: 0 10px; }
+      .chat-sidebar { width: 100vw; border-left: 0; }
       .event-name { width: 100%; }
       main, body.role-publisher main { width: min(100% - 24px, 880px); margin-top: 16px; }
       .stage { padding: 20px; }
@@ -286,7 +306,7 @@
       <div id="lamp" class="lamp hidden"><span class="dot" aria-hidden="true"></span><span id="lampText">Not recording</span></div>
       <input id="eventName" class="event-name hidden" maxlength="120" aria-label="Event name" placeholder="Name this event">
       <button id="recordBtn" class="record hidden" type="button">Record</button>
-      <button id="speakBtn" class="quiet hidden" type="button">Speak</button>
+      <button id="speakBtn" class="quiet hidden" type="button" aria-pressed="false">Speak</button>
       <button id="chatToggle" class="quiet hidden" type="button" aria-controls="chatSidebar" aria-expanded="false">Messages<span id="chatBadge" class="badge hidden">0</span></button>
       <button id="roomBtn" class="quiet hidden" type="button" aria-expanded="false">Room</button>
       <button id="logoutBtn" class="quiet hidden" type="button">Sign out</button>
@@ -325,12 +345,13 @@
           <div class="meter-label"><span id="meterLabel">Microphone</span></div>
           <div id="meter" class="meter" aria-hidden="true"><span id="micLevel"></span></div>
           <p class="mic-line"><span id="micDeviceLabel">Default microphone</span> <button id="micChangeBtn" type="button">Change</button></p>
-          <div id="micDevices" class="mic-devices hidden"><label class="hint" for="micDevice">Microphone</label><select id="micDevice"></select></div>
+          <div id="micDevices" class="mic-devices hidden"><label class="sr-only" for="micDevice">Choose microphone</label><select id="micDevice"></select></div>
         </div>
         <button id="startBroadcastBtn" class="go sticky-go" type="button">Go live</button>
-        <button id="unmuteBroadcastBtn" class="unmute hidden" type="button">Unmute</button>
+        <!-- Live and muted both keep Stop next to the mute toggle. -->
         <div id="livePair" class="pair hidden">
           <button id="muteBroadcastBtn" class="mute" type="button">Mute</button>
+          <button id="unmuteBroadcastBtn" class="unmute hidden" type="button">Unmute</button>
           <button id="stopBroadcastBtn" class="stop" type="button">Stop</button>
         </div>
       </section>
@@ -365,7 +386,7 @@
           <h2>Team PIN</h2>
           <p class="warn">Saving a new PIN signs everyone else out.</p>
           <div class="inline">
-            <div class="field" id="pinField"><label for="teamPin">PIN</label><input id="teamPin" class="text" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
+            <div class="field" id="pinField"><label class="sr-only" for="teamPin">Team PIN</label><input id="teamPin" class="text" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
             <button id="savePinBtn" class="go" type="button">Save PIN</button>
           </div>
           <p id="pinHint" class="hint">Share it privately with the people who will speak.</p>
@@ -375,7 +396,7 @@
           <p id="languageList" class="hint"></p>
           <div id="languageEditor">
             <p class="warn">Removing a language removes the people broadcasting on it.</p>
-            <div class="field"><label for="languages">Languages</label><textarea id="languages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div>
+            <div class="field"><label class="sr-only" for="languages">Languages, separated by commas</label><textarea id="languages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div>
             <button id="saveLanguagesBtn" class="ghost" type="button">Save languages</button>
           </div>
           <div id="listenerLinks">
@@ -412,6 +433,9 @@
   <script src="/js/transcript-sync.js"></script>
   <script>
     const $ = id => document.getElementById(id);
+    // The header wraps on narrow screens; the chat sidebar sits just below it.
+    new ResizeObserver(([entry]) => document.documentElement.style.setProperty('--header-height', `${Math.ceil(entry.target.getBoundingClientRect().height)}px`))
+      .observe(document.querySelector('header'));
     const state = {
       auth: null, publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [],
       mediaStatus: '', listenStatus: '', boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
@@ -474,7 +498,7 @@
         $('meterLabel').textContent = Date.now() - silentSince > 3000 ? 'No sound from the microphone' : 'Microphone';
       } else {
         silentSince = 0;
-        $('meterLabel').textContent = micMuted && publisherMedia.active ? 'Microphone muted' : 'Microphone';
+        $('meterLabel').textContent = 'Microphone';
       }
     }
     function releasePreview() {
@@ -564,10 +588,11 @@
       $('startBroadcastBtn').classList.toggle('hidden', live);
       $('startBroadcastBtn').disabled = state.starting;
       $('startBroadcastBtn').textContent = state.starting ? 'Connecting…' : state.blocked ? 'Try again' : 'Go live';
-      $('unmuteBroadcastBtn').classList.toggle('hidden', !(live && micMuted));
-      $('livePair').classList.toggle('hidden', !(live && !micMuted));
-      if (live && micMuted) $('micStatus').textContent = 'Muted';
-      else if (live) $('micStatus').textContent = 'On air';
+      $('livePair').classList.toggle('hidden', !live);
+      $('muteBroadcastBtn').classList.toggle('hidden', !live || micMuted);
+      $('unmuteBroadcastBtn').classList.toggle('hidden', !live || !micMuted);
+      // The big "Muted" word says it; the kicker keeps saying you are still on air.
+      if (live) $('micStatus').textContent = 'On air';
       else $('micStatus').textContent = state.mediaStatus || 'Ready';
       $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
     }
@@ -733,6 +758,10 @@
         renderChatBadge();
         $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
       }
+    }
+    function setSpeaking(on) {
+      document.body.classList.toggle('speaking', on);
+      $('speakBtn').setAttribute('aria-pressed', String(on));
     }
     function setRoomOpen(open) {
       $('roomPanel').classList.toggle('hidden', !open);
@@ -1131,9 +1160,15 @@
     $('chatText').addEventListener('keydown', event => { if (event.key === 'Enter') sendChat(); });
     $('roomBtn').addEventListener('click', () => setRoomOpen($('roomPanel').classList.contains('hidden')));
     $('speakBtn').addEventListener('click', () => {
-      document.body.classList.add('speaking');
+      // Toggle the stage. While live it stays open: stop the broadcast to close it.
+      if (document.body.classList.contains('speaking') && !publisherMedia.active) {
+        setSpeaking(false);
+        stopPreview();
+        return;
+      }
+      setSpeaking(true);
       startPreview();
-      $('broadcastName').focus();
+      if (!publisherMedia.active) $('broadcastName').focus();
     });
     $('recordBtn').addEventListener('click', async () => {
       if (recordBusyLabel) return;
@@ -1188,7 +1223,17 @@
       setMeter(0);
       renderStage();
     });
-    $('micChangeBtn').addEventListener('click', () => $('micDevices').classList.toggle('hidden'));
+    $('micChangeBtn').addEventListener('click', async () => {
+      const opening = $('micDevices').classList.toggle('hidden') === false;
+      $('micChangeBtn').setAttribute('aria-expanded', String(opening));
+      // The list fills when the mic preview starts; if it has not yet, list devices now.
+      if (opening && $('micDevice').options.length === 0) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          fillDevices(devices.filter(device => device.kind === 'audioinput'));
+        } catch (error) { status(error.message); }
+      }
+    });
     $('micDevice').addEventListener('change', async () => {
       const selected = $('micDevice').selectedOptions[0];
       $('micDeviceLabel').textContent = selected && selected.value ? selected.textContent : 'Default microphone';
