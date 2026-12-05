@@ -1136,7 +1136,13 @@
       // Already monitoring: follow the owner to the channel they picked, so the cue tells the truth.
       if (listenerMedia.active && state.cueChannel !== name) await hearChannel(name);
       renderCue();
-      if (!transcripts.selected) await loadTranscripts();
+      // Coming back from an earlier session: the board is live, so show the live transcript.
+      const activeId = state.recording.transcriptionSessionId;
+      if (activeId && transcripts.selected?.id !== activeId) {
+        transcripts.followActive = true;
+        transcripts.offset = 0;
+        await loadTranscripts();
+      } else if (!transcripts.selected) await loadTranscripts();
       if (transcripts.selected) await openTranscriptChannel(name);
       renderTranscriptChrome();
     }
