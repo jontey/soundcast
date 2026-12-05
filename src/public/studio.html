@@ -182,11 +182,11 @@
     .stage.live .switch, .stage.muted .switch { background: #ffffff14; border-color: #ffffff44; color: #d5def0; }
     .stage.live .switch[aria-pressed="true"], .stage.muted .switch[aria-pressed="true"] { background: #1f8a5233; border-color: #6fd39c; color: #b6f0cf; }
     .stage.live .switch[aria-pressed="true"]::before, .stage.muted .switch[aria-pressed="true"]::before { background: #6fd39c; }
-    /* Quick language switch: the languages this publisher pinned, one tap apart. */
+    /* One language row: tap to speak on it. Show fewer reuses that row to hide the rest. */
+    .language-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .setup-label { margin: 0; font-size: .85rem; font-weight: 650; }
-    #pinsArea { margin-top: 8px; }
-    #pinsPanel { margin-top: 4px; }
+    #languageHint { margin: 8px 0 0; }
     .quick button {
       flex: 1 1 0;
       min-width: 120px;
@@ -199,12 +199,9 @@
       font-size: 1.05rem;
     }
     .quick button[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: white; }
+    .quick.editing button[aria-pressed="true"] { background: var(--soft); border-color: var(--action); color: var(--navy); }
     .stage.live .quick button, .stage.muted .quick button { background: #ffffff10; border-color: #ffffff55; color: white; }
     .stage.live .quick button[aria-pressed="true"], .stage.muted .quick button[aria-pressed="true"] { background: white; border-color: white; color: var(--live); }
-    .pins { display: flex; flex-wrap: wrap; gap: 6px; }
-    .pins button { min-height: 34px; padding: 0 12px; border: 1px solid #b9c4d6; border-radius: 999px; background: white; color: var(--muted); font-size: .88rem; font-weight: 650; }
-    .pins button[aria-pressed="true"] { background: var(--soft); border-color: var(--action); color: var(--navy); }
-    .pins-label { font-size: .85rem; font-weight: 650; margin-top: 10px; }
     .speakers { display: grid; gap: 6px; padding: 2px 0 4px 46px; }
     .speaker { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .92rem; }
     .speaker strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -387,18 +384,15 @@
         <p id="mutedWord" class="muted-word hidden">Muted</p>
         <p id="listenerLine" class="listeners hidden"><span id="micListenerCount">0 people</span> on this language</p>
         <div id="setup" class="setup">
-          <p id="languageLabel" class="setup-label">Language</p>
+          <div class="language-head">
+            <p id="languageLabel" class="setup-label">Language</p>
+            <button id="languageFilter" class="text-button hidden" type="button" aria-pressed="false">Show fewer</button>
+          </div>
           <!-- Holds the chosen language; people pick it with the buttons below. -->
           <select id="broadcastChannel" class="hidden" aria-hidden="true" tabindex="-1"></select>
         </div>
         <div id="quickSwitch" class="quick hidden" role="group" aria-labelledby="languageLabel"></div>
-        <div id="pinsArea" class="hidden">
-          <button id="pinsToggle" class="text-button" type="button" aria-expanded="false" aria-controls="pinsPanel">Choose quick-switch languages</button>
-          <div id="pinsPanel" class="hidden">
-            <p id="pinsLabel" class="pins-label">Pick the languages you move between. Pick at least two to hide the rest.</p>
-            <div id="pins" class="pins" role="group" aria-labelledby="pinsLabel"></div>
-          </div>
-        </div>
+        <p id="languageHint" class="hint hidden">Tap the languages to keep on this row. Two or more hides the rest.</p>
         <p id="blockedCopy" class="blocked-copy hidden">The browser blocked the microphone. Allow it for this site, then try again.</p>
         <div class="meter-wrap">
           <div class="meter-label"><span id="meterLabel">Microphone</span></div>
@@ -528,6 +522,7 @@
     // On unless this browser turned it off before.
     let noiseSuppression = localStorage.getItem('studioNoiseSuppression') !== 'false';
     let switchingLanguage = false;
+    let choosingPins = false;
     const noisePending = new Map(); // clientId -> requested setting, until the publisher reports back
     function renderNoise() {
       $('noiseBtn').setAttribute('aria-pressed', String(noiseSuppression));
@@ -688,40 +683,40 @@
       else $('micStatus').textContent = state.mediaStatus || 'Ready';
       $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
     }
-    function renderPins() {
-      const pins = savedPins();
-      $('pins').replaceChildren(...state.languages.map(name => {
-        const pin = document.createElement('button');
-        pin.type = 'button';
-        pin.textContent = name;
-        pin.setAttribute('aria-pressed', String(pins.includes(name)));
-        pin.addEventListener('click', () => {
-          const next = savedPins().includes(name) ? savedPins().filter(item => item !== name) : [...savedPins(), name];
-          localStorage.setItem('studioQuickLanguages', JSON.stringify(next));
-          renderPins();
+    function savePins(next) {
+      localStorage.setItem('studioQuickLanguages', JSON.stringify(next));
+    }
+    function renderQuickSwitch() {
+      const current = $('broadcastChannel').value;
+      const live = publisherMedia.active;
+      const all = state.languages;
+      const filtered = all.length > 2 && all.filter(name => savedPins().includes(name)).length >= 2;
+      if (live || all.length < 3) choosingPins = false;
+      const editing = choosingPins;
+      const shown = editing ? [...all] : quickLanguages();
+      $('languageFilter').classList.toggle('hidden', live || all.length < 3);
+      $('languageFilter').setAttribute('aria-pressed', String(editing));
+      $('languageFilter').textContent = editing ? 'Done' : (filtered ? 'Edit' : 'Show fewer');
+      $('languageHint').classList.toggle('hidden', !editing);
+      $('languageLabel').textContent = editing ? 'Languages on this row' : 'Language';
+      // Before going live even a single language shows as a button, so the choice is visible.
+      const show = shown.length >= (live ? 2 : 1);
+      $('quickSwitch').classList.toggle('hidden', !show);
+      $('quickSwitch').classList.toggle('editing', editing);
+      if (!show) { $('quickSwitch').replaceChildren(); return; }
+      $('quickSwitch').replaceChildren(...shown.map(name => {
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.textContent = !editing && switchingLanguage && name === current && live ? `${name}\u2026` : name;
+        choice.setAttribute('aria-pressed', String(editing ? savedPins().includes(name) : name === current));
+        choice.disabled = !editing && (switchingLanguage || state.starting);
+        choice.addEventListener('click', () => {
+          if (!editing) { switchLanguage(name); return; }
+          const pins = savedPins();
+          savePins(pins.includes(name) ? pins.filter(item => item !== name) : [...pins, name]);
           renderQuickSwitch();
           renderCue();
         });
-        return pin;
-      }));
-    }
-    function renderQuickSwitch() {
-      const names = quickLanguages();
-      const current = $('broadcastChannel').value;
-      const live = publisherMedia.active;
-      // Pinning only matters with three or more languages, and is set up before going live.
-      $('pinsArea').classList.toggle('hidden', live || state.languages.length < 3);
-      // Before going live even a single language shows as a button, so the choice is visible.
-      const show = names.length >= (live ? 2 : 1);
-      $('quickSwitch').classList.toggle('hidden', !show);
-      if (!show) { $('quickSwitch').replaceChildren(); return; }
-      $('quickSwitch').replaceChildren(...names.map(name => {
-        const choice = document.createElement('button');
-        choice.type = 'button';
-        choice.textContent = switchingLanguage && name === current && publisherMedia.active ? `${name}…` : name;
-        choice.setAttribute('aria-pressed', String(name === current));
-        choice.disabled = switchingLanguage || state.starting;
-        choice.addEventListener('click', () => switchLanguage(name));
         return choice;
       }));
     }
@@ -903,7 +898,6 @@
       else if (state.languages.includes(lastUsed)) $('broadcastChannel').value = lastUsed;
       else if (state.languages.length === 1) $('broadcastChannel').value = state.languages[0];
       $('languageList').textContent = state.languages.length ? state.languages.join(', ') : 'No languages yet.';
-      renderPins();
       renderQuickSwitch();
       renderListenerLinks();
       renderCue();
@@ -1462,9 +1456,10 @@
       else startPreview();
     });
     $('broadcastChannel').addEventListener('change', () => { renderCue(); renderQuickSwitch(); });
-    $('pinsToggle').addEventListener('click', () => {
-      const open = $('pinsPanel').classList.toggle('hidden') === false;
-      $('pinsToggle').setAttribute('aria-expanded', String(open));
+    $('languageFilter').addEventListener('click', () => {
+      choosingPins = !choosingPins;
+      renderQuickSwitch();
+      renderCue();
     });
     $('noiseBtn').addEventListener('click', async () => {
       const next = !noiseSuppression;
