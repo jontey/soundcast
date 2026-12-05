@@ -4,7 +4,7 @@
     "id": "AV-SC-001",
     "version": "1.1",
     "date": "1 January 2027",
-    "replaces": "Version 1.0. The studio has a new layout; see page 13 for what changed.",
+    "replaces": "Version 1.0. The studio has a new layout; see page 12 for what changed.",
     "companion": "Network handbook"
   },
   "wifi": { "guest": "Hall_Translation", "main": "Hall", "staff": "Hall_Staff" },

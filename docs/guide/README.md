@@ -1,8 +1,13 @@
 # Translation guide
 
-A printable A4 guide for the people who run Soundcast at a venue: listeners, interpreters, the owner (AV lead) and the technician. It includes a listener card with QR codes to put on seats.
+Two printable A4 PDFs for a venue:
+
+- **The guide** for the people who run Soundcast: listeners, interpreters, the owner (AV lead) and the technician.
+- **The listener card**, a single sheet with QR codes for the Wi-Fi and the listener page, to put at entrances and on seats.
 
 - `guide.html`: the guide, with `{{placeholders}}` for everything that differs by venue.
+- `sign.html`: the listener card, with the same placeholders.
+- `fonts/`: the Chinese typeface for the card (Noto Sans SC, SIL Open Font License).
 - `site.example.json`: the placeholder values. Copy it to `site.local.json` and fill in your venue's names, addresses, router references and contacts. `site.local.json` is git-ignored, because this repository is public.
 - `images/`: the screenshots, with numbered callouts that match the guide's steps.
 
@@ -10,10 +15,10 @@ A printable A4 guide for the people who run Soundcast at a venue: listeners, int
 
 ```bash
 brew install qrencode               # for the listener card QR codes
-node scripts/guide/build.mjs        # writes docs/guide/out/soundcast-guide.pdf
+node scripts/guide/build.mjs        # writes docs/guide/out/soundcast-guide.pdf and scan-to-listen.pdf
 ```
 
-The build uses `site.local.json` if it exists, otherwise `site.example.json`; pass `--site <file>` and `--out <file>` to choose. It fails if a placeholder has no value, or if a page's content runs into its footer.
+The build uses `site.local.json` if it exists, otherwise `site.example.json`; pass `--site <file>`, `--out <file>` (the guide) and `--sign-out <file>` (the card) to choose. It fails if a placeholder has no value, or if a page's content runs into its footer.
 
 ## After changing the studio or listener page
 
