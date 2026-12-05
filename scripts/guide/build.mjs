@@ -2,8 +2,7 @@
 // Builds the translation guide and listener card PDFs from docs/guide and a site file.
 //   node scripts/guide/build.mjs [--site docs/guide/site.local.json] [--out docs/guide/out/soundcast-guide.pdf]
 //                                [--sign-out docs/guide/out/scan-to-listen.pdf]
-//                                [--sign-stack-out docs/guide/out/scan-to-listen-stack.pdf]
-// Writes the guide (guide.html) and two listener cards: side by side (sign.html) and stacked (sign-stack.html).
+// Writes the guide (guide.html) and the listener card (sign.html).
 // The site file holds the venue's names, addresses and contacts. site.local.json is git-ignored;
 // without it the build uses site.example.json. Needs `qrencode` for the listener card QR codes.
 import fs from 'node:fs';
@@ -96,8 +95,7 @@ function fill(template) {
 // Two PDFs: the guide, and the listener card printed on its own for entrances and seats.
 const outputs = [
   { template: 'guide.html', pdf: outPdf },
-  { template: 'sign.html', pdf: path.resolve(arg('--sign-out') || path.join(path.dirname(outPdf), 'scan-to-listen.pdf')) },
-  { template: 'sign-stack.html', pdf: path.resolve(arg('--sign-stack-out') || path.join(path.dirname(outPdf), 'scan-to-listen-stack.pdf')) }
+  { template: 'sign.html', pdf: path.resolve(arg('--sign-out') || path.join(path.dirname(outPdf), 'scan-to-listen.pdf')) }
 ];
 const browser = await chromium.launch();
 const overflow = [];

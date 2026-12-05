@@ -7,33 +7,40 @@
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  /* Same Chinese face as event-slides: LXGW WenKai, with KaiTi system names behind it. */
-  @font-face { font-family: "LXGW WenKai"; src: url("fonts/lxgwwenkai-regular-subset.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-  body { font-family: "IBM Plex Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #111; font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .zh { font-family: "LXGW WenKai", "Kaiti TC", "DFKai-SB", KaiTi, serif; font-weight: 400; }
-  .page { width: 210mm; height: 297mm; padding: 17mm 16mm; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
-  /* Listener card */
-  .card { border: 3px solid #111; border-radius: 16px; padding: 10mm 8mm 8mm; text-align: center; color: #111; width: 100%; }
-  .card h1 { font-size: 28pt; line-height: 1.15; margin: 2mm 0 6mm; }
-  .card h1 .zh { display: block; font-size: 26pt; font-weight: 400; margin-top: 1mm; }
-  .card .qrs { display: flex; gap: 6mm; justify-content: center; }
-  .card .q { border: 1px solid #111; border-radius: 12px; padding: 5mm 4mm 6mm; flex: 1; min-width: 0; }
-  .card .q img { width: 100%; height: auto; aspect-ratio: 1; margin: 3mm 0; object-fit: contain; }
-  .card .num { display: inline-block; flex: none; text-align: center; width: 30px; height: 30px; border-radius: 50%; background: #111; color: white; font-weight: 700; line-height: 30px; margin-right: 8px; }
-  .card .big { font: 700 15pt "IBM Plex Mono", Menlo, monospace; }
-  .card .small { font-size: 9pt; color: #333; }
+  @font-face { font-family: "Noto Sans SC"; src: url("fonts/noto-sans-sc-regular-subset.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+  body { font-family: "Times New Roman", Times, serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .zh { font-family: "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif; font-weight: 400; }
+  .page { width: 210mm; height: 297mm; padding: 18mm 16mm; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+  h1 { margin: 0 0 10mm; text-align: center; font-weight: 400; }
+  h1 .zh { display: block; font-size: 40pt; line-height: 1.2; letter-spacing: 0.06em; }
+  h1 .en { display: block; font-size: 32pt; line-height: 1.15; margin-top: 1mm; }
+  .step { display: grid; grid-template-columns: 52mm 72mm; column-gap: 6mm; justify-content: center; align-items: center; }
+  .step .label { text-align: center; }
+  .step .label .zh { display: block; font-size: 28pt; line-height: 1.2; letter-spacing: 0.04em; }
+  .step .label .en { display: block; font-size: 22pt; line-height: 1.15; margin-top: 1mm; }
+  .step img { width: 72mm; height: 72mm; display: block; object-fit: contain; }
+  .step .cap { grid-column: 2; margin: 2mm 0 0; text-align: center; font-size: 16pt; }
+  .down { width: 178mm; margin: 5mm 0; display: flex; align-items: center; }
+  .down .line { height: 0; border-bottom: 2px dotted #111; }
+  .down .line.left { width: 108mm; }
+  .down .line.right { width: 52mm; }
+  .down .tri { flex: none; width: 0; height: 0; margin: 0 3mm; border-left: 6mm solid transparent; border-right: 6mm solid transparent; border-top: 8mm solid #111; }
 </style>
 </head>
 <body>
 
-<!-- Listener card: print on A4 for entrances and seats. -->
 <section class="page">
-  <div class="card">
-    <h1>Interpretation Channel<span class="zh">翻译频道</span></h1>
-    <div class="qrs">
-      <div class="q"><div><span class="num">1</span><strong>Join the Wi-Fi</strong></div><img src="{{qr.wifi}}"><div class="big">{{wifi.guest}}</div><div class="small">no password · if asked, choose <em>Stay connected</em></div></div>
-      <div class="q"><div><span class="num">2</span><strong>Open the page</strong></div><img src="{{qr.page}}"><div class="big">http://{{server.host}}</div><div class="small">or type it in full in the address bar</div></div>
-    </div>
+  <h1><span class="zh">翻译频道</span><span class="en">Interpretation Channel</span></h1>
+  <div class="step">
+    <div class="label"><span class="zh">第一步</span><span class="en">Step 1</span></div>
+    <img src="{{qr.wifi}}" alt="">
+    <div class="cap">SSID: {{wifi.guest}}</div>
+  </div>
+  <div class="down" aria-hidden="true"><span class="line left"></span><span class="tri"></span><span class="line right"></span></div>
+  <div class="step">
+    <div class="label"><span class="zh">第二步</span><span class="en">Step 2</span></div>
+    <img src="{{qr.page}}" alt="">
+    <div class="cap">http://{{server.host}}</div>
   </div>
 </section>
 
