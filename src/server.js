@@ -40,6 +40,14 @@ function getPublicDir() {
   return devPath;
 }
 
+// RNNoise (publisher noise suppression) loads its worklet and wasm from the venue server, so it works offline.
+function getRnnoiseAssetsDir() {
+  const candidates = [
+    path.join(__dirname, '..', 'node_modules', '@sapphi-red', 'web-noise-suppressor', 'dist'),
+    path.join(process.cwd(), 'node_modules', '@sapphi-red', 'web-noise-suppressor', 'dist')
+  ];
+  return candidates.find(candidate => fs.existsSync(candidate)) || null;
+}
 
 // Create fastify instance
 const fastify = Fastify({
@@ -197,6 +205,12 @@ fastify.register(fastifyStatic, {
   root: publicDir,
   prefix: '/' // optional: default '/'
 });
+const rnnoiseAssetsDir = getRnnoiseAssetsDir();
+if (rnnoiseAssetsDir) {
+  fastify.register(fastifyStatic, { root: rnnoiseAssetsDir, prefix: '/vendor/web-noise-suppressor/', decorateReply: false });
+} else {
+  console.warn('RNNoise assets not found in node_modules. Publisher noise suppression falls back to the browser\'s own.');
+}
 registerPageRoutes(fastify, { redirectStudioToHttps: true });
 
 // Register WebSocket plugin
@@ -449,10 +463,41 @@ function countActivePublishers(channel) {
   return count;
 }
 
+// Everyone broadcasting right now, with the noise suppression setting their browser reported.
+function getLivePublishers() {
+  const live = [];
+  for (const client of clients.values()) {
+    const producer = client.producer?.producer;
+    if (!client.isPublisher || !producer || producer.closed) continue;
+    live.push({
+      clientId: client.id,
+      publisherId: client.publisherId,
+      name: client.publisherName || 'Publisher',
+      channelName: client.channelId,
+      noiseSuppression: client.noiseSuppression === true
+    });
+  }
+  return live;
+}
+
+function sendToOwners(payload) {
+  const message = JSON.stringify(payload);
+  for (const [socket, session] of adminClients) {
+    if (!isSessionActive(session) || session.role !== 'admin') continue;
+    try { socket.send(message); } catch (e) { fastify.log.error(`Failed sending owner update: ${e.message}`); }
+  }
+}
+
+function notifyLivePublishers() {
+  if (adminClients.size === 0) return;
+  sendToOwners({ type: 'live-publishers', publishers: getLivePublishers() });
+}
+
 // Push a channel's live counts to the studio.
 function notifyAdmins(channelName) {
   if (adminClients.size === 0) return;
   sendToStudio({ type: 'channel-update', channelName, ...channelStats(channelName) });
+  notifyLivePublishers();
 }
 
 // Notify publishers in a channel about listener count changes
@@ -536,6 +581,7 @@ async function registerMainWsRoutes(fastify) {
       channelId: null,
       displayName: null,
       publisherId: null,
+      noiseSuppression: false,
       transport: null,
       producer: null,
       consumers: [],
@@ -607,6 +653,7 @@ async function registerMainWsRoutes(fastify) {
           clientInfo.channelId = data.channelId;
           clientInfo.publisherName = data.publisherName || null;
           clientInfo.publisherId = data.publisherId || null;
+          clientInfo.noiseSuppression = data.noiseSuppression === true;
 
 
 
@@ -964,6 +1011,13 @@ async function registerMainWsRoutes(fastify) {
           }
           break;
 
+        // The publisher's browser reports its noise suppression setting after it changes.
+        case 'noise-suppression-state':
+          if (!clientInfo.isPublisher) break;
+          clientInfo.noiseSuppression = data.enabled === true;
+          notifyLivePublishers();
+          break;
+
         case 'stop-broadcasting':
           fastify.log.info(`Client ${clientId} stopping broadcasting in channel ${data.channelId}`);
 
@@ -1186,6 +1240,7 @@ async function registerAdminWsRoutes(fastify) {
     const sendSnapshot = () => {
       connection.send(JSON.stringify({ type: 'channel-stats', stats: getAllChannelStats() }));
       connection.send(JSON.stringify({ type: 'recording-status', ...recordingStatusWithTranscription(getRecordingStatus(), transcriptionRuntime) }));
+      if (session.role === 'admin') connection.send(JSON.stringify({ type: 'live-publishers', publishers: getLivePublishers() }));
     };
     sendSnapshot();
 
@@ -1208,6 +1263,12 @@ async function registerAdminWsRoutes(fastify) {
             senderName: owner ? 'Admin' : (name || 'Team'),
             senderSessionId: session.id
           });
+        } else if (payload.type === 'set-noise-suppression') {
+          // The owner switches a live publisher's noise suppression; that publisher's browser applies it.
+          if (session.role !== 'admin') return;
+          const target = clients.get(payload?.data?.clientId);
+          if (!target?.isPublisher) return;
+          target.socket.send(JSON.stringify({ action: 'noise-suppression', data: { enabled: payload.data.enabled === true } }));
         } else if (payload.type === 'chat-history-request') {
           connection.send(JSON.stringify({ type: 'chat-history', data: { messages: visibleChatHistory(session) } }));
         }

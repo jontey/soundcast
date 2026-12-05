@@ -109,6 +109,7 @@ window.harness = (() => {
       stats.forEach(s => { if (s.type === 'outbound-rtp') bytesSent += s.bytesSent || 0; });
       return { readyState: producer.track && producer.track.readyState, bytesSent };
     },
+    pushedMessages() { return pushed.map(m => ({ action: m.action || m.type, data: m.data })); },
     send(raw) { socket.send(raw); },
     async ping() { await open(); const r = await request('get-rtpCapabilities', {}, 'rtpCapabilities'); return Boolean(r.data); },
     socketClosed() { return window.__wsClosed || null; },

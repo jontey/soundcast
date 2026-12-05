@@ -244,6 +244,32 @@
       flex: 0 0 18px;
     }
 
+    /* Sound on / muted: the state is shown by colour, icon and words, not by the button label alone. */
+    .sound-state {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin: 0 auto 12px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: bold;
+      border: 2px solid transparent;
+    }
+    .sound-state svg { width: 32px; height: 32px; flex: 0 0 32px; }
+    .sound-state.on { background: #e6f6ec; border-color: #9ad5b0; color: #22663f; }
+    .sound-state.off { background: #fdecec; border-color: #f2a5a5; color: #9b1c1c; }
+    .sound-state small { display: block; font-size: 13px; font-weight: normal; opacity: .85; }
+    .sound-state .text { text-align: left; }
+    .mute-btn { min-width: 180px; padding: 14px 24px; font-size: 17px; }
+    .mute-btn.is-on { background: #edf2f7; color: #2d3748; border: 2px solid #cbd5e0; }
+    .mute-btn.is-on:hover { background: #e2e8f0; }
+    .mute-btn.is-muted { background: #2f855a; color: white; border: 2px solid #2f855a; }
+    .mute-btn.is-muted:hover { background: #276749; }
+    .mute-btn svg { width: 22px; height: 22px; flex: 0 0 22px; }
+    .player-card.muted { background: #fff7f7; box-shadow: inset 0 0 0 2px #f2a5a5; }
+
     .channel-selector {
       margin-bottom: 20px;
     }
@@ -330,7 +356,11 @@
       </div>
 
       <div id="audioControls" style="display: none; margin-top: 15px;">
-        <button id="muteBtn" class="btn btn-primary" onclick="toggleMute()">Mute</button>
+        <div id="soundState" class="sound-state on" role="status" aria-live="polite" style="display: none;">
+          <span id="soundStateIcon"></span>
+          <span class="text"><span id="soundStateText">Sound on</span><small id="soundStateHint">You can hear the speaker</small></span>
+        </div>
+        <button id="muteBtn" class="btn btn-with-icon mute-btn is-on" onclick="toggleMute()" aria-pressed="false">Mute</button>
         <button id="leaveBtn" class="btn btn-danger" onclick="leaveChannel()">Leave Channel</button>
       </div>
     </div>
@@ -445,10 +475,31 @@
         navigator.mediaSession.playbackState = isMuted ? 'paused' : 'playing';
       }
 
+      renderMuteState();
+    }
+
+    const SOUND_ON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+    const SOUND_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6"/><path d="m17 9 6 6"/></svg>';
+    function renderMuteState() {
+      const state = document.getElementById('soundState');
+      state.className = `sound-state ${isMuted ? 'off' : 'on'}`;
+      document.getElementById('soundStateIcon').innerHTML = isMuted ? SOUND_OFF_ICON : SOUND_ON_ICON;
+      document.getElementById('soundStateText').textContent = isMuted ? 'Muted' : 'Sound on';
+      document.getElementById('soundStateHint').textContent = isMuted ? 'You will not hear anything until you unmute' : 'You can hear the speaker';
       const muteBtn = document.getElementById('muteBtn');
-      if (muteBtn) {
-        muteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
-      }
+      muteBtn.className = `btn btn-with-icon mute-btn ${isMuted ? 'is-muted' : 'is-on'}`;
+      muteBtn.innerHTML = isMuted ? `${SOUND_ON_ICON}<span>Unmute</span>` : `${SOUND_OFF_ICON}<span>Mute</span>`;
+      muteBtn.setAttribute('aria-pressed', String(isMuted));
+      const playing = muteBtn.style.display !== 'none' && document.getElementById('audioControls').style.display !== 'none';
+      document.querySelector('.player-card').classList.toggle('muted', isMuted && playing);
+      if (playing) document.getElementById('playerStatus').textContent = isMuted ? 'Muted' : 'Audio playing';
+    }
+
+    // The mute button and its state banner appear only while audio is playing.
+    function showMuteControl(visible) {
+      document.getElementById('muteBtn').style.display = visible ? '' : 'none';
+      document.getElementById('soundState').style.display = visible ? '' : 'none';
+      renderMuteState();
     }
 
     function keepAudioPlaying() {
@@ -737,7 +788,7 @@
           setStatus('Waiting for publisher...', 'connected');
           document.getElementById('playerStatus').textContent = 'Waiting for audio stream...';
           document.getElementById('audioControls').style.display = 'block';
-          document.getElementById('muteBtn').style.display = 'none'; // Hide mute when no audio
+          showMuteControl(false);
           break;
 
         case 'producer-stopped':
@@ -914,7 +965,7 @@
         document.getElementById('volumeControl').style.display = 'block';
         document.getElementById('audioMeter').style.display = 'block';
         document.getElementById('audioControls').style.display = 'block';
-        document.getElementById('muteBtn').style.display = ''; // Show mute button when audio playing
+        showMuteControl(true);
         await requestScreenWakeLock();
         enableMediaSessionMetadata();
         startKeepAlive();
@@ -946,7 +997,7 @@
         document.getElementById('playerStatus').textContent = 'Publisher disconnected';
         document.getElementById('audioMeter').style.display = 'none';
         document.getElementById('audioControls').style.display = 'block';
-        document.getElementById('muteBtn').style.display = 'none'; // Hide mute when no audio
+        showMuteControl(false);
       }
     }
 
@@ -1026,6 +1077,7 @@
       document.getElementById('speakerControl').style.display = 'none';
       document.getElementById('audioMeter').style.display = 'none';
       document.getElementById('audioControls').style.display = 'none';
+      document.querySelector('.player-card').classList.remove('muted');
       document.getElementById('audioMeterBar').style.width = '0%';
       document.getElementById('startSection').style.display = 'block';
 

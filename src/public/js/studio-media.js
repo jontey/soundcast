@@ -12,12 +12,40 @@
     { urls: ['stun:stun1.l.google.com:19302'] }
   ];
 
+  const RNNOISE_BASE = '/vendor/web-noise-suppressor';
+  let rnnoiseModule = null;
+  let rnnoiseWasm = null;
+  const workletContexts = new WeakSet();
+
+  // RNNoise needs a 48 kHz context. Returns null when the browser cannot run it.
+  async function createRnnoiseNode(context) {
+    if (typeof AudioWorkletNode === 'undefined' || context.sampleRate !== 48000) return null;
+    rnnoiseModule ||= import(`${RNNOISE_BASE}/index.js`);
+    const { RnnoiseWorkletNode, loadRnnoise } = await rnnoiseModule;
+    rnnoiseWasm ||= loadRnnoise({ url: `${RNNOISE_BASE}/rnnoise.wasm`, simdUrl: `${RNNOISE_BASE}/rnnoise_simd.wasm` });
+    const wasmBinary = await rnnoiseWasm;
+    if (!workletContexts.has(context)) {
+      await context.audioWorklet.addModule(`${RNNOISE_BASE}/rnnoise/workletProcessor.js`);
+      workletContexts.add(context);
+    }
+    return new RnnoiseWorkletNode(context, { wasmBinary, maxChannels: 1 });
+  }
+
   class PublisherMedia {
-    constructor({ onStatus, onDevices, onLevel, onListeners }) {
+    constructor({ onStatus, onDevices, onLevel, onListeners, onNoiseSuppression, onRemoteNoiseSuppression }) {
       this.onStatus = onStatus;
       this.onDevices = onDevices;
       this.onLevel = onLevel;
       this.onListeners = onListeners;
+      // Called with the setting actually in effect; onRemoteNoiseSuppression when the owner asked for it.
+      this.onNoiseSuppression = onNoiseSuppression || (() => {});
+      this.onRemoteNoiseSuppression = onRemoteNoiseSuppression || (() => {});
+      this.noiseSuppression = false;
+      this.muted = false;
+      this.source = null;
+      this.analyser = null;
+      this.rnnoise = null;
+      this.denoised = null;
       this.socket = null;
       this.transport = null;
       this.producer = null;
@@ -31,27 +59,38 @@
       this.channelId = null;
     }
 
-    async start({ publisherId, channelName, deviceId }) {
+    async start({ publisherId, channelName, deviceId, noiseSuppression = this.noiseSuppression, muted = false }) {
       await this.stop();
       if (this.disposed) throw new Error('Publisher disposed');
       this.stopping = false;
       const generation = ++this.generation;
       this.channelId = channelName;
+      this.noiseSuppression = noiseSuppression;
+      this.muted = muted;
       try {
         this.onStatus('Requesting microphone…');
-        const constraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        // The browser's own suppression stays off: RNNoise does the work, or the browser's is switched on as the fallback.
+        const constraints = { echoCancellation: true, noiseSuppression: false, autoGainControl: true };
         if (deviceId) constraints.deviceId = { ideal: deviceId };
         const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
         if (generation !== this.generation) { stream.getTracks().forEach((t) => t.stop()); return; }
         this.stream = stream;
         await this.refreshDevices();
         this.startMeter();
+        await this.applyNoiseSuppression();
+        if (generation !== this.generation) return;
+        this.onNoiseSuppression(this.noiseSuppression);
 
         this.onStatus('Connecting microphone…');
         this.socket = await SignalingChannel.open('/ws');
         if (generation !== this.generation) { this.socket.dispose(); return; }
         this.socket.onEvent = (message) => {
           if (message.action === 'listener-count') this.onListeners(message.data?.count || 0);
+          if (message.action === 'noise-suppression') {
+            const enabled = message.data?.enabled === true;
+            this.onRemoteNoiseSuppression(enabled);
+            this.setNoiseSuppression(enabled).catch(() => {});
+          }
           if (message.action === 'error') this.onStatus(message.data?.message || 'Broadcast error');
         };
         this.socket.onClose = () => {
@@ -67,7 +106,8 @@
         await device.load({ routerRtpCapabilities: caps.data });
         const created = await this.socket.request('create-publisher-transport', {
           channelId: this.channelId,
-          publisherId
+          publisherId,
+          noiseSuppression: this.noiseSuppression
         }, 'publisher-transport-created');
         this.transport = device.createSendTransport({ ...created.data, iceServers });
         this.transport.on('connect', ({ dtlsParameters }, callback, errback) => {
@@ -84,7 +124,7 @@
             this.onStatus('Connection lost. Press Go live to retry.');
           }
         });
-        this.producer = await this.transport.produce({ track: this.stream.getAudioTracks()[0] });
+        this.producer = await this.transport.produce({ track: this.outgoingTrack() });
         if (generation !== this.generation) { this.producer.close(); return; }
         this.active = true;
         this.onStatus(`Broadcasting to ${channelName}`);
@@ -101,24 +141,92 @@
       this.onDevices(devices.filter((device) => device.kind === 'audioinput'), selectedId);
     }
 
+    // The meter reads what listeners hear, so it shows the effect of noise suppression.
     startMeter() {
       try {
-        this.audioContext = new AudioContext();
-        const source = this.audioContext.createMediaStreamSource(this.stream);
-        const analyser = this.audioContext.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        const samples = new Uint8Array(analyser.frequencyBinCount);
+        try {
+          this.audioContext = new AudioContext({ sampleRate: 48000 });
+          this.source = this.audioContext.createMediaStreamSource(this.stream);
+        } catch {
+          // Firefox will not mix a 44.1 kHz mic into a 48 kHz context; meter only, no RNNoise.
+          this.audioContext?.close().catch(() => {});
+          this.audioContext = new AudioContext();
+          this.source = this.audioContext.createMediaStreamSource(this.stream);
+        }
+        this.analyser = this.audioContext.createAnalyser();
+        this.analyser.fftSize = 512;
+        this.source.connect(this.analyser);
+        const samples = new Uint8Array(this.analyser.frequencyBinCount);
         this.meterTimer = setInterval(() => {
-          analyser.getByteFrequencyData(samples);
+          this.analyser.getByteFrequencyData(samples);
           const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
           this.onLevel(Math.min(100, Math.round(average * 1.2)));
         }, 100);
       } catch { this.onLevel(0); }
     }
 
+    outgoingTrack() {
+      return (this.denoised || this.stream).getAudioTracks()[0];
+    }
+
+    // Wire the mic straight through, or through RNNoise. Falls back to the browser's suppression.
+    // Returns the previous RNNoise output so the caller can stop it once the producer has switched.
+    async applyNoiseSuppression() {
+      const raw = this.stream?.getAudioTracks()[0];
+      const previous = this.denoised;
+      if (!raw) return previous;
+      this.source?.disconnect();
+      this.rnnoise?.disconnect();
+      this.rnnoise?.destroy?.();
+      this.rnnoise = null;
+      this.denoised = null;
+      let browserSuppression = false;
+      if (this.noiseSuppression) {
+        try {
+          if (!this.audioContext || !this.source) throw new Error('No audio graph');
+          if (this.audioContext.state === 'suspended') await this.audioContext.resume();
+          this.rnnoise = await createRnnoiseNode(this.audioContext);
+        } catch (error) {
+          console.warn('RNNoise unavailable, using browser noise suppression', error);
+          this.rnnoise = null;
+        }
+        browserSuppression = !this.rnnoise;
+      }
+      await raw.applyConstraints({ noiseSuppression: browserSuppression }).catch(() => {});
+      if (this.rnnoise) {
+        const destination = this.audioContext.createMediaStreamDestination();
+        this.source.connect(this.rnnoise);
+        this.rnnoise.connect(destination);
+        this.rnnoise.connect(this.analyser);
+        this.denoised = destination.stream;
+      } else if (this.source && this.analyser) {
+        this.source.connect(this.analyser);
+      }
+      this.setMuted(this.muted);
+      return previous;
+    }
+
+    async setNoiseSuppression(enabled) {
+      if (this.busyNoise) await this.busyNoise.catch(() => {});
+      const run = (async () => {
+        this.noiseSuppression = enabled;
+        if (this.stream) {
+          const previous = await this.applyNoiseSuppression();
+          if (this.producer && !this.producer.closed) await this.producer.replaceTrack({ track: this.outgoingTrack() });
+          previous?.getTracks().forEach((track) => track.stop());
+          if (this.socket?.socket.readyState === WebSocket.OPEN) {
+            this.socket.socket.send(JSON.stringify({ action: 'noise-suppression-state', data: { enabled } }));
+          }
+        }
+        this.onNoiseSuppression(enabled);
+      })();
+      this.busyNoise = run;
+      try { await run; } finally { if (this.busyNoise === run) this.busyNoise = null; }
+    }
+
     setMuted(muted) {
-      for (const track of this.stream?.getAudioTracks() || []) track.enabled = !muted;
+      this.muted = muted;
+      for (const track of [...(this.stream?.getAudioTracks() || []), ...(this.denoised?.getAudioTracks() || [])]) track.enabled = !muted;
     }
 
     releaseLocal() {
@@ -126,11 +234,17 @@
       this.producer?.close();
       this.transport?.close();
       this.stream?.getTracks().forEach((track) => track.stop());
+      this.denoised?.getTracks().forEach((track) => track.stop());
+      this.rnnoise?.destroy?.();
       if (this.meterTimer) clearInterval(this.meterTimer);
       this.audioContext?.close().catch(() => {});
       this.producer = null;
       this.transport = null;
       this.stream = null;
+      this.denoised = null;
+      this.rnnoise = null;
+      this.source = null;
+      this.analyser = null;
       this.audioContext = null;
       this.meterTimer = null;
       this.onLevel(0);

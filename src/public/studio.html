@@ -160,6 +160,51 @@
     .mic-line { margin: 8px 0 0; font-size: .85rem; color: var(--muted); }
     .mic-line button, .text-button { border: 0; background: transparent; color: var(--action); font-weight: 650; padding: 0; min-height: 32px; }
     .mic-devices { margin-top: 8px; }
+    /* On/off pills: noise suppression on the stage and per speaker on the board. */
+    .switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 1px solid #b9c4d6;
+      border-radius: 999px;
+      background: white;
+      color: var(--muted);
+      font-weight: 650;
+      font-size: .9rem;
+    }
+    .switch::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #b7c3d6; flex: none; }
+    .switch[aria-pressed="true"] { background: #e6f4ec; border-color: #9fd3b5; color: var(--green); }
+    .switch[aria-pressed="true"]::before { background: var(--green); }
+    .switch.pending { opacity: .6; }
+    .noise-line { margin-top: 12px; }
+    .stage.live .switch, .stage.muted .switch { background: #ffffff14; border-color: #ffffff44; color: #d5def0; }
+    .stage.live .switch[aria-pressed="true"], .stage.muted .switch[aria-pressed="true"] { background: #1f8a5233; border-color: #6fd39c; color: #b6f0cf; }
+    .stage.live .switch[aria-pressed="true"]::before, .stage.muted .switch[aria-pressed="true"]::before { background: #6fd39c; }
+    /* Quick language switch: the languages this publisher pinned, one tap apart. */
+    .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .quick button {
+      flex: 1 1 0;
+      min-width: 120px;
+      min-height: 52px;
+      border: 1.5px solid #b9c4d6;
+      border-radius: 12px;
+      background: white;
+      color: var(--navy);
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+    .quick button[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: white; }
+    .stage.live .quick button, .stage.muted .quick button { background: #ffffff10; border-color: #ffffff55; color: white; }
+    .stage.live .quick button[aria-pressed="true"], .stage.muted .quick button[aria-pressed="true"] { background: white; border-color: white; color: var(--live); }
+    .pins { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pins button { min-height: 34px; padding: 0 12px; border: 1px solid #b9c4d6; border-radius: 999px; background: white; color: var(--muted); font-size: .88rem; font-weight: 650; }
+    .pins button[aria-pressed="true"] { background: var(--soft); border-color: var(--action); color: var(--navy); }
+    .pins-label { font-size: .85rem; font-weight: 650; margin-top: 10px; }
+    .speakers { display: grid; gap: 6px; padding: 2px 0 4px 46px; }
+    .speaker { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .92rem; }
+    .speaker strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .go, .unmute { width: 100%; margin-top: 22px; min-height: 64px; border-radius: 14px; background: var(--action); color: white; font-size: 1.15rem; }
     .go:active, .unmute:active, .record:active { transform: scale(.985); }
     .pair { display: grid; grid-template-columns: 1.4fr .8fr; gap: 10px; margin-top: 22px; }
@@ -341,13 +386,17 @@
         <div id="setup" class="setup">
           <label for="broadcastChannel">Language</label>
           <select id="broadcastChannel"></select>
+          <p id="pinsLabel" class="pins-label">Quick switch: pin the languages you move between</p>
+          <div id="pins" class="pins" role="group" aria-labelledby="pinsLabel"></div>
         </div>
+        <div id="quickSwitch" class="quick hidden" role="group" aria-label="Switch language"></div>
         <p id="blockedCopy" class="blocked-copy hidden">The browser blocked the microphone. Allow it for this site, then try again.</p>
         <div class="meter-wrap">
           <div class="meter-label"><span id="meterLabel">Microphone</span></div>
           <div id="meter" class="meter" aria-hidden="true"><span id="micLevel"></span></div>
           <p class="mic-line"><span id="micDeviceLabel">Default microphone</span> <button id="micChangeBtn" type="button">Change</button></p>
           <div id="micDevices" class="mic-devices hidden"><label class="sr-only" for="micDevice">Choose microphone</label><select id="micDevice"></select></div>
+          <div class="noise-line"><button id="noiseBtn" class="switch" type="button" aria-pressed="false">Noise suppression off</button></div>
         </div>
         <button id="startBroadcastBtn" class="go sticky-go" type="button">Go live</button>
         <!-- Live and muted both keep Stop next to the mute toggle. -->
@@ -441,7 +490,7 @@
       .observe(document.querySelector('header'));
     const state = {
       auth: null, publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [],
-      mediaStatus: '', listenStatus: '', cueChannel: null, boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
+      livePublishers: [], mediaStatus: '', listenStatus: '', cueChannel: null, boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
     };
     let micMuted = false;
     let silentSince = 0;
@@ -459,8 +508,30 @@
       onLevel: setMeter,
       onListeners: count => {
         $('micListenerCount').textContent = `${count} ${count === 1 ? 'person' : 'people'}`;
-      }
+      },
+      onNoiseSuppression: enabled => {
+        noiseSuppression = enabled;
+        localStorage.setItem('studioNoiseSuppression', String(enabled));
+        renderNoise();
+      },
+      onRemoteNoiseSuppression: enabled => toast(`The owner turned noise suppression ${enabled ? 'on' : 'off'}`)
     });
+    // On unless this browser turned it off before.
+    let noiseSuppression = localStorage.getItem('studioNoiseSuppression') !== 'false';
+    let switchingLanguage = false;
+    const noisePending = new Map(); // clientId -> requested setting, until the publisher reports back
+    function renderNoise() {
+      $('noiseBtn').setAttribute('aria-pressed', String(noiseSuppression));
+      $('noiseBtn').textContent = `Noise suppression ${noiseSuppression ? 'on' : 'off'}`;
+    }
+    function savedPins() {
+      try { return JSON.parse(localStorage.getItem('studioQuickLanguages') || '[]'); } catch { return []; }
+    }
+    // With exactly two languages there is nothing to choose: both are on the quick switch.
+    function quickLanguages() {
+      if (state.languages.length === 2) return [...state.languages];
+      return state.languages.filter(name => savedPins().includes(name));
+    }
     const listenerMedia = new SoundcastStudioMedia.ListenerMedia({
       audio: $('monitorAudio'),
       onStatus: message => { state.listenStatus = message; renderCue(); },
@@ -521,7 +592,7 @@
       const generation = ++preview.generation;
       releasePreview();
       const deviceId = $('micDevice').value;
-      const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      const audio = { echoCancellation: true, noiseSuppression, autoGainControl: true };
       if (deviceId) audio.deviceId = { ideal: deviceId };
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio });
@@ -591,6 +662,7 @@
       $('blockedCopy').classList.toggle('hidden', live || !state.blocked);
       $('startBroadcastBtn').classList.toggle('hidden', live);
       $('startBroadcastBtn').disabled = state.starting;
+      renderQuickSwitch();
       $('startBroadcastBtn').textContent = state.starting ? 'Connecting…' : state.blocked ? 'Try again' : 'Go live';
       $('livePair').classList.toggle('hidden', !live);
       $('muteBroadcastBtn').classList.toggle('hidden', !live || micMuted);
@@ -600,10 +672,66 @@
       else $('micStatus').textContent = state.mediaStatus || 'Ready';
       $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
     }
+    function renderPins() {
+      const pins = savedPins();
+      const fixed = state.languages.length === 2;
+      $('pinsLabel').classList.toggle('hidden', state.languages.length < 3 && !fixed);
+      $('pins').classList.toggle('hidden', state.languages.length < 3);
+      if (fixed) $('pinsLabel').textContent = 'Both languages are on the quick switch.';
+      else $('pinsLabel').textContent = 'Quick switch: pin the languages you move between';
+      $('pins').replaceChildren(...state.languages.map(name => {
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.textContent = name;
+        pin.setAttribute('aria-pressed', String(pins.includes(name)));
+        pin.addEventListener('click', () => {
+          const next = savedPins().includes(name) ? savedPins().filter(item => item !== name) : [...savedPins(), name];
+          localStorage.setItem('studioQuickLanguages', JSON.stringify(next));
+          renderPins();
+          renderQuickSwitch();
+          renderCue();
+        });
+        return pin;
+      }));
+    }
+    function renderQuickSwitch() {
+      const names = quickLanguages();
+      const current = $('broadcastChannel').value;
+      const show = names.length >= 2;
+      $('quickSwitch').classList.toggle('hidden', !show);
+      if (!show) { $('quickSwitch').replaceChildren(); return; }
+      $('quickSwitch').replaceChildren(...names.map(name => {
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.textContent = switchingLanguage && name === current && publisherMedia.active ? `${name}…` : name;
+        choice.setAttribute('aria-pressed', String(name === current));
+        choice.disabled = switchingLanguage || state.starting;
+        choice.addEventListener('click', () => switchLanguage(name));
+        return choice;
+      }));
+    }
+    async function switchLanguage(name) {
+      if (name === $('broadcastChannel').value || switchingLanguage) return;
+      $('broadcastChannel').value = name;
+      if (!publisherMedia.active) { renderQuickSwitch(); renderCue(); return; }
+      // The monitor would otherwise keep playing the language this publisher is now speaking.
+      if (listenerMedia.active && state.cueChannel === name) { await hearChannel(null); renderCue(); }
+      switchingLanguage = true;
+      renderStage();
+      try {
+        await startBroadcast({ keepMute: true });
+        if (publisherMedia.active) toast(`Now speaking on ${name}`);
+      } finally {
+        switchingLanguage = false;
+        renderStage();
+        renderCue();
+      }
+    }
     function cueTarget() {
       if (isOwner() && state.boardChannel && state.languages.includes(state.boardChannel)) return state.boardChannel;
       const mine = $('broadcastChannel').value;
-      return state.languages.find(name => name !== mine) || '';
+      // A publisher who pinned languages usually wants to hear the other one they move between.
+      return quickLanguages().find(name => name !== mine) || state.languages.find(name => name !== mine) || '';
     }
     function renderCue() {
       const target = cueTarget();
@@ -628,29 +756,67 @@
         return;
       }
       board.replaceChildren(...names.map(name => {
-        const counts = state.stats[name] || { publishers: 0, subscribers: 0 };
-        const gap = counts.publishers === 0 && counts.subscribers > 0;
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'channel' + (gap ? ' gap' : counts.publishers > 0 ? ' live-row' : '') + (state.boardChannel === name ? ' selected' : '');
-        const mark = document.createElement('span');
-        mark.className = 'mark';
-        mark.setAttribute('aria-hidden', 'true');
-        const who = document.createElement('strong');
-        who.textContent = name;
-        const count = document.createElement('span');
-        count.className = 'count';
-        if (gap) {
-          count.textContent = `${counts.subscribers} listening, nobody speaking`;
-          count.style.fontWeight = '700';
-          count.style.color = 'var(--ink)';
+        const wrap = document.createElement('div');
+        wrap.className = 'channel-wrap';
+        wrap.append(boardRow(name));
+        const speakers = (state.livePublishers || []).filter(p => p.channelName === name);
+        if (speakers.length) {
+          const list = document.createElement('div');
+          list.className = 'speakers';
+          list.append(...speakers.map(speakerRow));
+          wrap.append(list);
         }
-        else if (counts.publishers > 0) count.textContent = `${counts.publishers} live · ${counts.subscribers} listening`;
-        else count.textContent = 'Quiet';
-        row.append(mark, who, count);
-        row.addEventListener('click', () => selectBoardChannel(name));
-        return row;
+        return wrap;
       }));
+    }
+    function speakerRow(speaker) {
+      const row = document.createElement('div');
+      row.className = 'speaker';
+      const who = document.createElement('strong');
+      who.textContent = speaker.name;
+      const pending = noisePending.has(speaker.clientId);
+      const on = pending ? noisePending.get(speaker.clientId) : speaker.noiseSuppression;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'switch' + (pending ? ' pending' : '');
+      toggle.setAttribute('aria-pressed', String(on));
+      toggle.setAttribute('aria-label', `Noise suppression for ${speaker.name}`);
+      toggle.textContent = `Noise suppression ${on ? 'on' : 'off'}`;
+      toggle.addEventListener('click', () => {
+        if (state.ws?.readyState !== WebSocket.OPEN) return toast('Studio connection is not ready yet');
+        const next = !on;
+        noisePending.set(speaker.clientId, next);
+        state.ws.send(JSON.stringify({ type: 'set-noise-suppression', data: { clientId: speaker.clientId, enabled: next } }));
+        // The publisher's browser confirms; if it never does, show what it last reported.
+        setTimeout(() => { if (noisePending.get(speaker.clientId) === next) { noisePending.delete(speaker.clientId); renderBoard(); } }, 6000);
+        renderBoard();
+      });
+      row.append(who, toggle);
+      return row;
+    }
+    function boardRow(name) {
+      const counts = state.stats[name] || { publishers: 0, subscribers: 0 };
+      const gap = counts.publishers === 0 && counts.subscribers > 0;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'channel' + (gap ? ' gap' : counts.publishers > 0 ? ' live-row' : '') + (state.boardChannel === name ? ' selected' : '');
+      const mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.setAttribute('aria-hidden', 'true');
+      const who = document.createElement('strong');
+      who.textContent = name;
+      const count = document.createElement('span');
+      count.className = 'count';
+      if (gap) {
+        count.textContent = `${counts.subscribers} listening, nobody speaking`;
+        count.style.fontWeight = '700';
+        count.style.color = 'var(--ink)';
+      }
+      else if (counts.publishers > 0) count.textContent = `${counts.publishers} live · ${counts.subscribers} listening`;
+      else count.textContent = 'Quiet';
+      row.append(mark, who, count);
+      row.addEventListener('click', () => selectBoardChannel(name));
+      return row;
     }
     function transcriptVisible() {
       if (!state.auth) return false;
@@ -720,6 +886,8 @@
       if (state.languages.includes(selectedBroadcastChannel)) $('broadcastChannel').value = selectedBroadcastChannel;
       else if (state.languages.length === 1) $('broadcastChannel').value = state.languages[0];
       $('languageList').textContent = state.languages.length ? state.languages.join(', ') : 'No languages yet.';
+      renderPins();
+      renderQuickSwitch();
       renderListenerLinks();
       renderCue();
       renderBoard();
@@ -788,6 +956,13 @@
       ws.onmessage = event => {
         const message = JSON.parse(event.data);
         if (message.type === 'channel-stats') { state.stats = message.stats || {}; renderLive(); }
+        if (message.type === 'live-publishers') {
+          state.livePublishers = message.publishers || [];
+          for (const speaker of state.livePublishers) {
+            if (noisePending.get(speaker.clientId) === speaker.noiseSuppression) noisePending.delete(speaker.clientId);
+          }
+          renderBoard();
+        }
         if (message.type === 'channel-update') {
           state.stats[message.channelName] = { publishers: message.publishers, subscribers: message.subscribers };
           renderLive();
@@ -933,7 +1108,7 @@
           : access.pinSet ? 'Set before PINs were viewable. Save it again to show it.' : 'No PIN yet. At least 6 characters';
       } catch (error) { status(error.message); }
     }
-    async function startBroadcast() {
+    async function startBroadcast({ keepMute = false } = {}) {
       const name = $('broadcastName').value.trim();
       const channel_name = $('broadcastChannel').value;
       if (!name) { $('broadcastName').focus(); state.mediaStatus = 'Enter your name'; renderStage(); return; }
@@ -956,8 +1131,9 @@
         }
         localStorage.setItem('studioBroadcastName', name);
         localStorage.setItem('studioPublisherId', String(pub.id));
-        await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
-        micMuted = false;
+        const muted = keepMute && micMuted;
+        await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value, noiseSuppression, muted });
+        micMuted = muted;
         silentSince = 0;
         if (state.recording.transcriptionSessionId || transcripts.selected) await openTranscriptChannel(channel_name);
       } catch (error) {
@@ -1268,7 +1444,21 @@
       if (publisherMedia.active) await startBroadcast();
       else startPreview();
     });
-    $('broadcastChannel').addEventListener('change', renderCue);
+    $('broadcastChannel').addEventListener('change', () => { renderCue(); renderQuickSwitch(); });
+    $('noiseBtn').addEventListener('click', async () => {
+      const next = !noiseSuppression;
+      if (publisherMedia.active) {
+        $('noiseBtn').disabled = true;
+        try { await publisherMedia.setNoiseSuppression(next); }
+        catch (error) { toast(error.message); }
+        finally { $('noiseBtn').disabled = false; }
+      } else {
+        noiseSuppression = next;
+        localStorage.setItem('studioNoiseSuppression', String(next));
+        renderNoise();
+        startPreview();
+      }
+    });
     $('broadcastName').addEventListener('change', () => localStorage.setItem('studioBroadcastName', $('broadcastName').value.trim()));
     async function hearChannel(channelName) {
       try {
@@ -1317,6 +1507,7 @@
     window.addEventListener('beforeunload', () => { stopPreview(); publisherMedia.dispose(); listenerMedia.dispose(); closeTranscriptBinding(); });
 
     renderLoginRole();
+    renderNoise();
     const signedOutReason = sessionStorage.getItem('studioSignedOut');
     if (signedOutReason) { sessionStorage.removeItem('studioSignedOut'); $('loginError').textContent = signedOutReason; }
     api('/api/auth/me').then(showStudio).catch(() => {});

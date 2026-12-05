@@ -234,6 +234,25 @@ export const scenarios = [
       rec.expect('studioStats', counts, { English: '1p/1s', Malay: '1p/1s' });
       rec.obs('studioUpdateTypes', messageTypes(ctx.ownerWs.messages.slice(0, from)));
 
+      if (ctx.build === 'new') {
+        // The owner switches a live publisher's noise suppression; only owners see and use the control.
+        const liveFrom = ctx.ownerWs.messages.length;
+        ctx.ownerWs.send({ type: 'refresh' });
+        const liveMessage = await ctx.ownerWs.waitFor(m => m.type === 'live-publishers', { from: liveFrom });
+        const ana = liveMessage?.publishers?.find(p => p.publisherId === ctx.state.ana);
+        rec.expect('livePublishers.ana', ana && { channelName: ana.channelName, noiseSuppression: ana.noiseSuppression }, { channelName: 'English', noiseSuppression: false });
+        rec.expect('team.seesLivePublishers', ctx.teamWs.messages.some(m => m.type === 'live-publishers'), false);
+        ctx.teamWs.send({ type: 'set-noise-suppression', data: { clientId: ana?.clientId, enabled: true } });
+        ctx.ownerWs.send({ type: 'set-noise-suppression', data: { clientId: ana?.clientId, enabled: true } });
+        await sleep(1000);
+        const asked = (await ctx.pubA.call('pushedMessages')).filter(m => m.action === 'noise-suppression');
+        rec.expect('noiseSuppression.relayed', asked.map(m => m.data), [{ enabled: true }]);
+        const reportFrom = ctx.ownerWs.messages.length;
+        await ctx.pubA.call('send', JSON.stringify({ action: 'noise-suppression-state', data: { enabled: true } }));
+        const reported = await ctx.ownerWs.waitFor(m => m.type === 'live-publishers', { from: reportFrom });
+        rec.expect('noiseSuppression.reported', reported?.publishers?.find(p => p.clientId === ana?.clientId)?.noiseSuppression ?? null, true);
+      }
+
       const removeLive = await ctx.owner.put(api(ctx, '/languages'), { languages: ['English'] });
       rec.expect('removeLiveLanguage.status', removeLive.status, 409);
 
