@@ -279,6 +279,8 @@
       box-shadow: inset 0 0 0 1.5px #e7c4c7;
     }
 
+    #muteBtn[style*="display: none"] + #leaveBtn { grid-column: 1 / -1; }
+
     /* Sound on / muted: colour, icon and words, not the button label alone. */
     .sound-state {
       grid-column: 1 / -1;
@@ -319,6 +321,9 @@
     .player-card.live .meter-track, .player-card.muted .meter-track { background: #ffffff22; }
     .player-card.live .audio-meter-bar { background: #6fd39c; }
     .player-card.muted .audio-meter-bar { background: #f0c27a; }
+
+    .player-card.live .volume-slider,
+    .player-card.muted .volume-slider { accent-color: white; }
 
     .player-card.live .volume-slider::-webkit-slider-runnable-track,
     .player-card.muted .volume-slider::-webkit-slider-runnable-track,
