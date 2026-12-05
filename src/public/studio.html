@@ -183,7 +183,10 @@
     .stage.live .switch[aria-pressed="true"], .stage.muted .switch[aria-pressed="true"] { background: #1f8a5233; border-color: #6fd39c; color: #b6f0cf; }
     .stage.live .switch[aria-pressed="true"]::before, .stage.muted .switch[aria-pressed="true"]::before { background: #6fd39c; }
     /* Quick language switch: the languages this publisher pinned, one tap apart. */
-    .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .setup-label { margin: 0; font-size: .85rem; font-weight: 650; }
+    #pinsArea { margin-top: 8px; }
+    #pinsPanel { margin-top: 4px; }
     .quick button {
       flex: 1 1 0;
       min-width: 120px;
@@ -379,24 +382,30 @@
     <main id="main">
       <section id="publisherStage" class="stage" aria-live="polite">
         <p id="micStatus" class="kicker">Ready</p>
-        <input id="broadcastName" class="name" maxlength="80" placeholder="Your name" autocomplete="name" aria-label="Your name">
+        <input id="broadcastName" class="name" maxlength="80" placeholder="Your name (optional)" autocomplete="name" aria-label="Your name (optional)">
         <h2 id="identity" class="identity hidden"></h2>
         <p id="mutedWord" class="muted-word hidden">Muted</p>
         <p id="listenerLine" class="listeners hidden"><span id="micListenerCount">0 people</span> on this language</p>
         <div id="setup" class="setup">
-          <label for="broadcastChannel">Language</label>
-          <select id="broadcastChannel"></select>
-          <p id="pinsLabel" class="pins-label">Quick switch: pin the languages you move between</p>
-          <div id="pins" class="pins" role="group" aria-labelledby="pinsLabel"></div>
+          <p id="languageLabel" class="setup-label">Language</p>
+          <!-- Holds the chosen language; people pick it with the buttons below. -->
+          <select id="broadcastChannel" class="hidden" aria-hidden="true" tabindex="-1"></select>
         </div>
-        <div id="quickSwitch" class="quick hidden" role="group" aria-label="Switch language"></div>
+        <div id="quickSwitch" class="quick hidden" role="group" aria-labelledby="languageLabel"></div>
+        <div id="pinsArea" class="hidden">
+          <button id="pinsToggle" class="text-button" type="button" aria-expanded="false" aria-controls="pinsPanel">Choose quick-switch languages</button>
+          <div id="pinsPanel" class="hidden">
+            <p id="pinsLabel" class="pins-label">Pick the languages you move between. Pick at least two to hide the rest.</p>
+            <div id="pins" class="pins" role="group" aria-labelledby="pinsLabel"></div>
+          </div>
+        </div>
         <p id="blockedCopy" class="blocked-copy hidden">The browser blocked the microphone. Allow it for this site, then try again.</p>
         <div class="meter-wrap">
           <div class="meter-label"><span id="meterLabel">Microphone</span></div>
           <div id="meter" class="meter" aria-hidden="true"><span id="micLevel"></span></div>
           <p class="mic-line"><span id="micDeviceLabel">Default microphone</span> <button id="micChangeBtn" type="button">Change</button></p>
           <div id="micDevices" class="mic-devices hidden"><label class="sr-only" for="micDevice">Choose microphone</label><select id="micDevice"></select></div>
-          <div class="noise-line"><button id="noiseBtn" class="switch" type="button" aria-pressed="false">Noise suppression off</button></div>
+          <div id="noiseLine" class="noise-line hidden"><button id="noiseBtn" class="switch" type="button" aria-pressed="false">Noise suppression off</button></div>
         </div>
         <button id="startBroadcastBtn" class="go sticky-go" type="button">Go live</button>
         <!-- Live and muted both keep Stop next to the mute toggle. -->
@@ -527,10 +536,15 @@
     function savedPins() {
       try { return JSON.parse(localStorage.getItem('studioQuickLanguages') || '[]'); } catch { return []; }
     }
-    // With exactly two languages there is nothing to choose: both are on the quick switch.
+    // The language buttons: every language, or only the ones this publisher pinned once they pin two or more.
     function quickLanguages() {
-      if (state.languages.length === 2) return [...state.languages];
-      return state.languages.filter(name => savedPins().includes(name));
+      const all = state.languages;
+      if (all.length <= 2) return [...all];
+      const pinned = all.filter(name => savedPins().includes(name));
+      const list = pinned.length >= 2 ? pinned : [...all];
+      const current = $('broadcastChannel').value;
+      if (current && all.includes(current) && !list.includes(current)) list.push(current);
+      return list;
     }
     const listenerMedia = new SoundcastStudioMedia.ListenerMedia({
       audio: $('monitorAudio'),
@@ -659,6 +673,8 @@
       $('mutedWord').classList.toggle('hidden', !(live && micMuted));
       $('listenerLine').classList.toggle('hidden', !live);
       $('setup').classList.toggle('hidden', live);
+      // Noise suppression is a live control; before going live it only shapes the mic preview.
+      $('noiseLine').classList.toggle('hidden', !live);
       $('blockedCopy').classList.toggle('hidden', live || !state.blocked);
       $('startBroadcastBtn').classList.toggle('hidden', live);
       $('startBroadcastBtn').disabled = state.starting;
@@ -674,11 +690,6 @@
     }
     function renderPins() {
       const pins = savedPins();
-      const fixed = state.languages.length === 2;
-      $('pinsLabel').classList.toggle('hidden', state.languages.length < 3 && !fixed);
-      $('pins').classList.toggle('hidden', state.languages.length < 3);
-      if (fixed) $('pinsLabel').textContent = 'Both languages are on the quick switch.';
-      else $('pinsLabel').textContent = 'Quick switch: pin the languages you move between';
       $('pins').replaceChildren(...state.languages.map(name => {
         const pin = document.createElement('button');
         pin.type = 'button';
@@ -697,7 +708,11 @@
     function renderQuickSwitch() {
       const names = quickLanguages();
       const current = $('broadcastChannel').value;
-      const show = names.length >= 2;
+      const live = publisherMedia.active;
+      // Pinning only matters with three or more languages, and is set up before going live.
+      $('pinsArea').classList.toggle('hidden', live || state.languages.length < 3);
+      // Before going live even a single language shows as a button, so the choice is visible.
+      const show = names.length >= (live ? 2 : 1);
       $('quickSwitch').classList.toggle('hidden', !show);
       if (!show) { $('quickSwitch').replaceChildren(); return; }
       $('quickSwitch').replaceChildren(...names.map(name => {
@@ -883,7 +898,9 @@
       $('chatTarget').value = targets.some(option => option.value === selectedChatTarget) ? selectedChatTarget : 'everyone';
       const selectedBroadcastChannel = $('broadcastChannel').value;
       $('broadcastChannel').replaceChildren(new Option('Choose language', ''), ...state.languages.map(name => new Option(name, name)));
+      const lastUsed = currentPublisher()?.channel_name;
       if (state.languages.includes(selectedBroadcastChannel)) $('broadcastChannel').value = selectedBroadcastChannel;
+      else if (state.languages.includes(lastUsed)) $('broadcastChannel').value = lastUsed;
       else if (state.languages.length === 1) $('broadcastChannel').value = state.languages[0];
       $('languageList').textContent = state.languages.length ? state.languages.join(', ') : 'No languages yet.';
       renderPins();
@@ -1109,9 +1126,10 @@
       } catch (error) { status(error.message); }
     }
     async function startBroadcast({ keepMute = false } = {}) {
-      const name = $('broadcastName').value.trim();
+      const typedName = $('broadcastName').value.trim();
       const channel_name = $('broadcastChannel').value;
-      if (!name) { $('broadcastName').focus(); state.mediaStatus = 'Enter your name'; renderStage(); return; }
+      // A name is optional; without one the board, recording and transcript show the language instead.
+      const name = typedName || `${channel_name} speaker`;
       if (!channel_name) { state.mediaStatus = 'Choose a language'; renderStage(); return; }
       state.starting = true;
       state.blocked = false;
@@ -1129,7 +1147,7 @@
           pub = await api(`/api/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
           Object.assign(currentPublisher(), pub);
         }
-        localStorage.setItem('studioBroadcastName', name);
+        localStorage.setItem('studioBroadcastName', typedName);
         localStorage.setItem('studioPublisherId', String(pub.id));
         const muted = keepMute && micMuted;
         await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value, noiseSuppression, muted });
@@ -1372,7 +1390,6 @@
       }
       setSpeaking(true);
       startPreview();
-      if (!publisherMedia.active) $('broadcastName').focus();
     });
     $('recordBtn').addEventListener('click', async () => {
       if (recordBusyLabel) return;
@@ -1445,6 +1462,10 @@
       else startPreview();
     });
     $('broadcastChannel').addEventListener('change', () => { renderCue(); renderQuickSwitch(); });
+    $('pinsToggle').addEventListener('click', () => {
+      const open = $('pinsPanel').classList.toggle('hidden') === false;
+      $('pinsToggle').setAttribute('aria-expanded', String(open));
+    });
     $('noiseBtn').addEventListener('click', async () => {
       const next = !noiseSuppression;
       if (publisherMedia.active) {

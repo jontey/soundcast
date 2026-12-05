@@ -5,230 +5,253 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Soundcast - Listener</title>
-  <link rel="stylesheet" href="/css/styles.css">
   <style>
+    :root {
+      --ink: #16233b;
+      --muted: #52637c;
+      --line: #dce2ec;
+      --paper: #f3f5fa;
+      --navy: #192d56;
+      --action: #2e54a6;
+      --green: #1f8a52;
+      --amber: #8a5a10;
+      --red: #b3262e;
+      --live: #10203c;
+      --radius: 16px;
+      font-family: system-ui, sans-serif;
+      color: var(--ink);
+    }
+
+    * { box-sizing: border-box; }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       margin: 0;
-      padding: 20px;
+      min-height: 100vh;
+      background: var(--paper);
+      padding: 28px 16px 48px;
     }
 
-    .container {
-      background: white;
-      border-radius: 20px;
-      padding: 40px;
-      max-width: 600px;
-      width: 100%;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--action);
+      outline-offset: 2px;
     }
 
-    .header {
-      text-align: center;
-      margin-bottom: 30px;
+    .app {
+      width: min(440px, 100%);
+      margin: 0 auto;
     }
 
-    .title {
-      font-size: 32px;
-      font-weight: bold;
-      color: #2d3748;
-      margin-bottom: 10px;
+    .topbar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .brand {
+      font-size: .95rem;
+      font-weight: 750;
+      letter-spacing: -.02em;
     }
 
     .status {
-      text-align: center;
-      padding: 15px;
-      border-radius: 10px;
-      margin-bottom: 20px;
-      font-weight: bold;
+      margin: 0;
+      max-width: 62%;
+      text-align: right;
+      font-size: .85rem;
+      font-weight: 650;
+      line-height: 1.35;
+      color: var(--muted);
     }
 
-    .status.disconnected {
-      background: #fff5f5;
-      color: #c53030;
-    }
-
-    .status.connecting {
-      background: #fffaf0;
-      color: #c05621;
-    }
-
-    .status.connected {
-      background: #f0fff4;
-      color: #22543d;
-    }
-
-    .status.listening {
-      background: #ebf8ff;
-      color: #2c5282;
-      animation: pulse 2s ease-in-out infinite;
-    }
-
-    @keyframes pulse {
-
-      0%,
-      100% {
-        opacity: 1;
-      }
-
-      50% {
-        opacity: 0.7;
-      }
-    }
-
-    .info-box {
-      background: #f7fafc;
-      padding: 15px;
-      border-radius: 8px;
-      margin-bottom: 20px;
-      font-size: 14px;
-      color: #4a5568;
-    }
-
-    .info-label {
-      font-weight: bold;
-      color: #2d3748;
-      margin-bottom: 5px;
-    }
-
-    .info-value {
-      font-family: monospace;
-      color: #667eea;
-      word-break: break-all;
+    .status.connecting { color: var(--amber); }
+    .status.connected { color: var(--green); }
+    .status.disconnected { color: var(--red); }
+    .status.listening { color: var(--green); }
+    .status.listening::before {
+      content: '';
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 4px #1f8a5226;
+      vertical-align: 1px;
     }
 
     .player-card {
-      background: #f7fafc;
-      padding: 25px;
-      border-radius: 15px;
-      text-align: center;
-      margin-bottom: 20px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 28px #192d560d;
+      padding: 22px 20px 20px;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 2rem;
+      font-weight: 720;
+      letter-spacing: -.04em;
+      line-height: 1.05;
     }
 
     .player-status {
-      font-size: 16px;
-      color: #4a5568;
-      margin-bottom: 15px;
-    }
-
-    .volume-control {
-      margin-top: 20px;
-    }
-
-    .volume-slider {
-      width: 100%;
-      height: 8px;
-      border-radius: 4px;
-      background: #e2e8f0;
-      outline: none;
-      -webkit-appearance: none;
-    }
-
-    .volume-slider::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #667eea;
-      cursor: pointer;
-    }
-
-    .volume-slider::-moz-range-thumb {
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #667eea;
-      cursor: pointer;
-      border: none;
-    }
-
-    .volume-label {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      font-size: 14px;
-      color: #718096;
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: .95rem;
     }
 
     .error {
-      background: #fff5f5;
-      border-left: 4px solid #f56565;
-      padding: 15px;
-      border-radius: 5px;
-      margin-bottom: 20px;
-      color: #742a2a;
       display: none;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #fdecec;
+      color: var(--red);
+      font-size: .92rem;
+    }
+
+    .info-box {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--paper);
+      color: var(--muted);
+      font-size: .82rem;
+    }
+
+    .info-label {
+      margin-bottom: 4px;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .info-value, .ice-servers {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-all;
     }
 
     .ice-servers {
       max-height: 100px;
-      overflow-y: auto;
-      background: #edf2f7;
-      padding: 10px;
-      border-radius: 5px;
-      font-size: 12px;
-      font-family: monospace;
-      margin-top: 5px;
+      overflow: auto;
+      margin-top: 4px;
+      padding: 8px;
+      border-radius: 8px;
+      background: white;
     }
 
-    .audio-meter {
+    .channel-selector, .volume-control, .audio-meter, #startSection {
+      margin-top: 18px;
+    }
+
+    .channel-label, .volume-label, .meter-label {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: .85rem;
+      font-weight: 650;
+    }
+
+    .channel-select, #speakerSelect {
       width: 100%;
-      height: 20px;
-      background: #e2e8f0;
+      min-height: 48px;
+      margin: 0;
+      padding: 8px 12px;
+      border: 1px solid #b9c4d6;
       border-radius: 10px;
+      background: white;
+    }
+
+    .meter-track {
+      height: 8px;
       overflow: hidden;
-      margin-top: 15px;
+      border-radius: 999px;
+      background: #e4eaf3;
     }
 
     .audio-meter-bar {
-      height: 100%;
-      background: linear-gradient(90deg, #48bb78, #38a169, #2f855a);
       width: 0%;
-      transition: width 0.1s;
+      height: 100%;
+      background: var(--green);
+      transition: width .1s linear;
+    }
+
+    .volume-slider {
+      width: 100%;
+      height: 28px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    .volume-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #d5deec;
+    }
+
+    .volume-slider::-webkit-slider-thumb {
+      width: 22px;
+      height: 22px;
+      margin-top: -8px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--action);
+      box-shadow: 0 1px 4px #192d5640;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+    }
+
+    .volume-slider::-moz-range-track {
+      height: 6px;
+      border: 0;
+      border-radius: 999px;
+      background: #d5deec;
+    }
+
+    .volume-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--action);
+      cursor: pointer;
+    }
+
+    #audioControls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 18px;
     }
 
     .btn {
-      padding: 12px 24px;
-      border: none;
-      border-radius: 8px;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-      transition: all 0.3s;
-      margin: 5px;
+      min-height: 52px;
+      margin: 0;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 14px;
+      font-size: 1rem;
+      font-weight: 700;
     }
 
-    .btn-primary {
-      background: #667eea;
+    .btn:active { transform: scale(.985); }
+
+    #startBtn, .btn-primary {
+      width: 100%;
+      background: var(--action);
       color: white;
-    }
-
-    .btn-primary:hover {
-      background: #5a67d8;
-    }
-
-    .btn-danger {
-      background: #f56565;
-      color: white;
-    }
-
-    .btn-danger:hover {
-      background: #e53e3e;
-    }
-
-    .btn-secondary {
-      background: #edf2f7;
-      color: #2d3748;
-      border: 1px solid #cbd5e0;
-    }
-
-    .btn-secondary:hover {
-      background: #e2e8f0;
     }
 
     .btn-with-icon {
@@ -238,108 +261,159 @@
       gap: 8px;
     }
 
-    .btn-icon {
-      width: 18px;
-      height: 18px;
-      flex: 0 0 18px;
+    .mute-btn svg, .sound-state svg { width: 20px; height: 20px; flex: 0 0 20px; }
+
+    .mute-btn.is-on {
+      background: var(--soft, #e8edf8);
+      color: var(--navy);
     }
 
-    /* Sound on / muted: the state is shown by colour, icon and words, not by the button label alone. */
+    .mute-btn.is-muted {
+      background: var(--green);
+      color: white;
+    }
+
+    #leaveBtn {
+      background: transparent;
+      color: var(--red);
+      box-shadow: inset 0 0 0 1.5px #e7c4c7;
+    }
+
+    /* Sound on / muted: colour, icon and words, not the button label alone. */
     .sound-state {
+      grid-column: 1 / -1;
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
-      margin: 0 auto 12px;
-      padding: 14px 18px;
+      gap: 10px;
+      margin: 0;
+      padding: 10px 12px;
+      border: 1px solid transparent;
       border-radius: 12px;
-      font-size: 18px;
-      font-weight: bold;
-      border: 2px solid transparent;
+      font-size: .95rem;
+      font-weight: 700;
     }
-    .sound-state svg { width: 32px; height: 32px; flex: 0 0 32px; }
-    .sound-state.on { background: #e6f6ec; border-color: #9ad5b0; color: #22663f; }
-    .sound-state.off { background: #fdecec; border-color: #f2a5a5; color: #9b1c1c; }
-    .sound-state small { display: block; font-size: 13px; font-weight: normal; opacity: .85; }
+
+    .sound-state.on { background: #e6f4ec; border-color: #9fd3b5; color: var(--green); }
+    .sound-state.off { background: #fdecec; border-color: #f2a5a5; color: var(--red); }
+    .sound-state small { display: block; font-size: .8rem; font-weight: 550; }
     .sound-state .text { text-align: left; }
-    .mute-btn { min-width: 180px; padding: 14px 24px; font-size: 17px; }
-    .mute-btn.is-on { background: #edf2f7; color: #2d3748; border: 2px solid #cbd5e0; }
-    .mute-btn.is-on:hover { background: #e2e8f0; }
-    .mute-btn.is-muted { background: #2f855a; color: white; border: 2px solid #2f855a; }
-    .mute-btn.is-muted:hover { background: #276749; }
-    .mute-btn svg { width: 22px; height: 22px; flex: 0 0 22px; }
-    .player-card.muted { background: #fff7f7; box-shadow: inset 0 0 0 2px #f2a5a5; }
 
-    .channel-selector {
-      margin-bottom: 20px;
+    .player-card.live, .player-card.muted {
+      color: white;
+      border-color: transparent;
     }
 
-    .channel-select {
-      width: 100%;
-      padding: 12px;
-      border: 2px solid #e2e8f0;
-      border-radius: 8px;
-      font-size: 14px;
+    .player-card.live { background: var(--live); }
+    .player-card.muted { background: #2c2416; }
+    .player-card.live .player-status, .player-card.muted .player-status,
+    .player-card.live .channel-label, .player-card.muted .channel-label,
+    .player-card.live .volume-label, .player-card.muted .volume-label,
+    .player-card.live .meter-label, .player-card.muted .meter-label {
+      color: #c9d4ea;
+    }
+
+    .player-card.muted .player-status,
+    .player-card.muted .volume-label,
+    .player-card.muted .meter-label { color: #f0c27a; }
+
+    .player-card.live .meter-track, .player-card.muted .meter-track { background: #ffffff22; }
+    .player-card.live .audio-meter-bar { background: #6fd39c; }
+    .player-card.muted .audio-meter-bar { background: #f0c27a; }
+
+    .player-card.live .volume-slider::-webkit-slider-runnable-track,
+    .player-card.muted .volume-slider::-webkit-slider-runnable-track,
+    .player-card.live .volume-slider::-moz-range-track,
+    .player-card.muted .volume-slider::-moz-range-track { background: #ffffff33; }
+
+    .player-card.live .volume-slider::-webkit-slider-thumb,
+    .player-card.muted .volume-slider::-webkit-slider-thumb,
+    .player-card.live .volume-slider::-moz-range-thumb,
+    .player-card.muted .volume-slider::-moz-range-thumb {
       background: white;
-      margin-top: 8px;
     }
 
-    .channel-select:focus {
-      outline: none;
-      border-color: #667eea;
+    .player-card.live #speakerSelect, .player-card.muted #speakerSelect {
+      border-color: #ffffff44;
+      background: #ffffff12;
+      color: white;
     }
 
-    .channel-label {
-      font-weight: bold;
-      color: #2d3748;
-      font-size: 14px;
+    .player-card.live .mute-btn.is-on {
+      background: white;
+      color: var(--navy);
+    }
+
+    .player-card.live #leaveBtn, .player-card.muted #leaveBtn {
+      color: white;
+      box-shadow: inset 0 0 0 1.5px #ffffff66;
+    }
+
+    .player-card.live .sound-state.on {
+      background: #1f8a5233;
+      border-color: #6fd39c;
+      color: #b6f0cf;
+    }
+
+    .player-card.muted .sound-state.off {
+      background: #b3262e33;
+      border-color: #f2a5a5;
+      color: #ffc9c9;
+    }
+
+    @media (hover: hover) {
+      #startBtn:hover, .btn-primary:hover { background: #27498f; }
+      .mute-btn.is-on:hover { background: #dde5f4; }
+      .player-card.live .mute-btn.is-on:hover { background: #f3f5fa; }
+      .mute-btn.is-muted:hover { background: #187644; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .audio-meter-bar, .btn:active { transition: none; transform: none; }
     }
   </style>
 </head>
 
 <body>
-  <div class="container">
-    <div class="header">
-      <div class="title">Listener</div>
-    </div>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">Soundcast</div>
+      <p id="status" class="status connecting">Connecting...</p>
+    </header>
 
-    <div id="status" class="status connecting">
-      Connecting...
-    </div>
+    <section class="player-card" aria-labelledby="channelTitle">
+      <h1 class="title" id="channelTitle">Listen</h1>
+      <p class="player-status" id="playerStatus">Click Start to begin listening</p>
 
-    <div id="errorMessage" class="error"></div>
+      <div id="errorMessage" class="error"></div>
 
-    <div id="channelSelectorContainer" class="channel-selector" style="display: none;">
-      <label class="channel-label">Select Channel</label>
-      <select id="channelSelect" class="channel-select">
-        <option value="">Select a channel to listen to</option>
-      </select>
-    </div>
+      <div id="channelSelectorContainer" class="channel-selector" style="display: none;">
+        <label class="channel-label" for="channelSelect">Channel</label>
+        <select id="channelSelect" class="channel-select">
+          <option value="">Select a channel</option>
+        </select>
+      </div>
 
-    <div id="configInfo" class="info-box" style="display: none;">
-      <div class="info-label">SFU Configuration</div>
-      <div class="info-value" id="sfuUrl"></div>
-      <div class="info-label" style="margin-top: 10px;">ICE Servers</div>
-      <div class="ice-servers" id="iceServers"></div>
-    </div>
+      <div id="configInfo" class="info-box" style="display: none;">
+        <div class="info-label">SFU Configuration</div>
+        <div class="info-value" id="sfuUrl"></div>
+        <div class="info-label" style="margin-top: 10px;">ICE Servers</div>
+        <div class="ice-servers" id="iceServers"></div>
+      </div>
 
-    <div class="player-card">
-      <div class="player-status" id="playerStatus">Click Start to begin listening</div>
-
-      <div id="startSection" style="margin-top: 15px;">
-        <button id="startBtn" class="btn btn-primary" onclick="startListening()"
-          style="font-size: 18px; padding: 15px 40px;">
-          Start Listening
-        </button>
+      <div id="startSection">
+        <button id="startBtn" class="btn btn-primary" onclick="startListening()">Start listening</button>
       </div>
 
       <div class="audio-meter" id="audioMeter" style="display: none;">
-        <div class="audio-meter-bar" id="audioMeterBar"></div>
+        <div class="meter-label"><span>Level</span></div>
+        <div class="meter-track">
+          <div class="audio-meter-bar" id="audioMeterBar"></div>
+        </div>
       </div>
 
       <div class="volume-control" id="volumeControl" style="display: none;">
         <div class="volume-label">
-          <span>Volume</span>
+          <label for="volumeSlider">Volume</label>
           <span id="volumeValue">100%</span>
         </div>
         <input type="range" min="0" max="100" value="100" class="volume-slider" id="volumeSlider">
@@ -347,26 +421,25 @@
 
       <div class="volume-control" id="speakerControl" style="display: none;">
         <div class="volume-label">
-          <span>Speaker</span>
+          <label for="speakerSelect">Speaker</label>
         </div>
-        <select id="speakerSelect"
-          style="width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #ccc; background: white;">
-          <option value="">Default</option>
+        <select id="speakerSelect">
+          <option value="">System Default</option>
         </select>
       </div>
 
-      <div id="audioControls" style="display: none; margin-top: 15px;">
+      <div id="audioControls" style="display: none;">
         <div id="soundState" class="sound-state on" role="status" aria-live="polite" style="display: none;">
           <span id="soundStateIcon"></span>
           <span class="text"><span id="soundStateText">Sound on</span><small id="soundStateHint">You can hear the speaker</small></span>
         </div>
         <button id="muteBtn" class="btn btn-with-icon mute-btn is-on" onclick="toggleMute()" aria-pressed="false">Mute</button>
-        <button id="leaveBtn" class="btn btn-danger" onclick="leaveChannel()">Leave Channel</button>
+        <button id="leaveBtn" class="btn" onclick="leaveChannel()">Leave</button>
       </div>
-    </div>
+    </section>
 
     <audio id="audioPlayer" autoplay playsinline></audio>
-  </div>
+  </main>
 
   <script src="/js/bundles/mediasoup-client.js"></script>
   <script src="/js/common.js"></script>
@@ -413,6 +486,10 @@
       const statusEl = document.getElementById('status');
       statusEl.textContent = message;
       statusEl.className = `status ${className}`;
+    }
+
+    function setChannelTitle(name) {
+      document.getElementById('channelTitle').textContent = name || 'Listen';
     }
 
     function showError(message) {
@@ -491,7 +568,9 @@
       muteBtn.innerHTML = isMuted ? `${SOUND_ON_ICON}<span>Unmute</span>` : `${SOUND_OFF_ICON}<span>Mute</span>`;
       muteBtn.setAttribute('aria-pressed', String(isMuted));
       const playing = muteBtn.style.display !== 'none' && document.getElementById('audioControls').style.display !== 'none';
-      document.querySelector('.player-card').classList.toggle('muted', isMuted && playing);
+      const card = document.querySelector('.player-card');
+      card.classList.toggle('muted', isMuted && playing);
+      card.classList.toggle('live', playing && !isMuted);
       if (playing) document.getElementById('playerStatus').textContent = isMuted ? 'Muted' : 'Audio playing';
     }
 
@@ -700,12 +779,14 @@
         if (requestedChannel && channels.includes(requestedChannel)) {
           channelSelect.value = requestedChannel;
           selectedChannel = requestedChannel;
+          setChannelTitle(requestedChannel);
         }
 
         // Auto-select first channel if only one
         if (channels.length === 1 && !selectedChannel) {
           channelSelect.selectedIndex = 1;
           selectedChannel = channels[0];
+          setChannelTitle(channels[0]);
         }
 
         document.getElementById('channelSelectorContainer').style.display = 'block';
@@ -787,7 +868,7 @@
         case 'waiting-for-publisher':
           setStatus('Waiting for publisher...', 'connected');
           document.getElementById('playerStatus').textContent = 'Waiting for audio stream...';
-          document.getElementById('audioControls').style.display = 'block';
+          document.getElementById('audioControls').style.display = 'grid';
           showMuteControl(false);
           break;
 
@@ -960,11 +1041,12 @@
         }
 
         // Update UI
-        setStatus(`Listening to ${selectedChannel}`, 'listening');
+        setChannelTitle(selectedChannel);
+        setStatus('Live', 'listening');
         document.getElementById('playerStatus').textContent = 'Audio playing';
         document.getElementById('volumeControl').style.display = 'block';
         document.getElementById('audioMeter').style.display = 'block';
-        document.getElementById('audioControls').style.display = 'block';
+        document.getElementById('audioControls').style.display = 'grid';
         showMuteControl(true);
         await requestScreenWakeLock();
         enableMediaSessionMetadata();
@@ -996,7 +1078,7 @@
         setStatus('Waiting for publisher...', 'connected');
         document.getElementById('playerStatus').textContent = 'Publisher disconnected';
         document.getElementById('audioMeter').style.display = 'none';
-        document.getElementById('audioControls').style.display = 'block';
+        document.getElementById('audioControls').style.display = 'grid';
         showMuteControl(false);
       }
     }
@@ -1077,7 +1159,7 @@
       document.getElementById('speakerControl').style.display = 'none';
       document.getElementById('audioMeter').style.display = 'none';
       document.getElementById('audioControls').style.display = 'none';
-      document.querySelector('.player-card').classList.remove('muted');
+      document.querySelector('.player-card').classList.remove('muted', 'live');
       document.getElementById('audioMeterBar').style.width = '0%';
       document.getElementById('startSection').style.display = 'block';
 
@@ -1173,6 +1255,7 @@
       // Check if a channel is selected
       const channelSelect = document.getElementById('channelSelect');
       selectedChannel = channelSelect.value;
+      if (selectedChannel) setChannelTitle(selectedChannel);
 
       if (!selectedChannel && listenConfig && listenConfig.channels && listenConfig.channels.length > 0) {
         showError('Please select a channel first');
@@ -1199,6 +1282,7 @@
     // Channel selector change handler
     document.getElementById('channelSelect').addEventListener('change', function (e) {
       selectedChannel = e.target.value;
+      setChannelTitle(selectedChannel);
     });
 
     // Connect on page load
