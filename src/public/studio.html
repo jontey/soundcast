@@ -128,17 +128,6 @@
       text-transform: uppercase;
       color: var(--muted);
     }
-    .name {
-      width: 100%;
-      border: 0;
-      border-bottom: 1px solid var(--line);
-      background: transparent;
-      font-size: 1.7rem;
-      font-weight: 650;
-      letter-spacing: -.03em;
-      padding: 0 0 8px;
-      border-radius: 0;
-    }
     .identity { margin: 0; font-size: 1.7rem; letter-spacing: -.03em; line-height: 1.15; }
     .setup { display: grid; gap: 8px; margin-top: 18px; }
     .setup label, .field label { font-size: .85rem; font-weight: 650; }
@@ -182,8 +171,7 @@
     .stage.live .switch, .stage.muted .switch { background: #ffffff14; border-color: #ffffff44; color: #d5def0; }
     .stage.live .switch[aria-pressed="true"], .stage.muted .switch[aria-pressed="true"] { background: #1f8a5233; border-color: #6fd39c; color: #b6f0cf; }
     .stage.live .switch[aria-pressed="true"]::before, .stage.muted .switch[aria-pressed="true"]::before { background: #6fd39c; }
-    /* One language row: tap to speak on it. Show fewer reuses that row to hide the rest. */
-    .language-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    /* Language row: before going live, pick every language you will speak; while live, tap one to switch to it. */
     .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .setup-label { margin: 0; font-size: .85rem; font-weight: 650; }
     #languageHint { margin: 8px 0 0; }
@@ -199,7 +187,6 @@
       font-size: 1.05rem;
     }
     .quick button[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: white; }
-    .quick.editing button[aria-pressed="true"] { background: var(--soft); border-color: var(--action); color: var(--navy); }
     .stage.live .quick button, .stage.muted .quick button { background: #ffffff10; border-color: #ffffff55; color: white; }
     .stage.live .quick button[aria-pressed="true"], .stage.muted .quick button[aria-pressed="true"] { background: white; border-color: white; color: var(--live); }
     .speakers { display: grid; gap: 6px; padding: 2px 0 4px 46px; }
@@ -334,7 +321,7 @@
       .event-name { width: 100%; }
       main, body.role-publisher main { width: min(100% - 24px, 880px); margin-top: 16px; }
       .stage { padding: 20px; }
-      .identity, .name { font-size: 1.45rem; }
+      .identity { font-size: 1.45rem; }
       .muted-word { font-size: 2.4rem; }
       .channel { grid-template-columns: 18px minmax(0, 1fr); }
       .channel .count { grid-column: 2; }
@@ -379,20 +366,16 @@
     <main id="main">
       <section id="publisherStage" class="stage" aria-live="polite">
         <p id="micStatus" class="kicker">Ready</p>
-        <input id="broadcastName" class="name" maxlength="80" placeholder="Your name (optional)" autocomplete="name" aria-label="Your name (optional)">
         <h2 id="identity" class="identity hidden"></h2>
         <p id="mutedWord" class="muted-word hidden">Muted</p>
         <p id="listenerLine" class="listeners hidden"><span id="micListenerCount">0 people</span> on this language</p>
         <div id="setup" class="setup">
-          <div class="language-head">
-            <p id="languageLabel" class="setup-label">Language</p>
-            <button id="languageFilter" class="text-button hidden" type="button" aria-pressed="false">Show fewer</button>
-          </div>
+          <p id="languageLabel" class="setup-label">Language</p>
           <!-- Holds the chosen language; people pick it with the buttons below. -->
           <select id="broadcastChannel" class="hidden" aria-hidden="true" tabindex="-1"></select>
         </div>
         <div id="quickSwitch" class="quick hidden" role="group" aria-labelledby="languageLabel"></div>
-        <p id="languageHint" class="hint hidden">Tap the languages to keep on this row. Two or more hides the rest.</p>
+        <p id="languageHint" class="hint hidden"></p>
         <p id="blockedCopy" class="blocked-copy hidden">The browser blocked the microphone. Allow it for this site, then try again.</p>
         <div class="meter-wrap">
           <div class="meter-label"><span id="meterLabel">Microphone</span></div>
@@ -522,24 +505,36 @@
     // On unless this browser turned it off before.
     let noiseSuppression = localStorage.getItem('studioNoiseSuppression') !== 'false';
     let switchingLanguage = false;
-    let choosingPins = false;
     const noisePending = new Map(); // clientId -> requested setting, until the publisher reports back
     function renderNoise() {
       $('noiseBtn').setAttribute('aria-pressed', String(noiseSuppression));
       $('noiseBtn').textContent = `Noise suppression ${noiseSuppression ? 'on' : 'off'}`;
     }
-    function savedPins() {
-      try { return JSON.parse(localStorage.getItem('studioQuickLanguages') || '[]'); } catch { return []; }
-    }
-    // The language buttons: every language, or only the ones this publisher pinned once they pin two or more.
-    function quickLanguages() {
+    // The languages this publisher picked to speak. Until they pick, one or two languages count as all picked.
+    function selectedLanguages() {
       const all = state.languages;
-      if (all.length <= 2) return [...all];
-      const pinned = all.filter(name => savedPins().includes(name));
-      const list = pinned.length >= 2 ? pinned : [...all];
+      if (all.length === 1) return [...all];
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('studioQuickLanguages')); } catch { saved = null; }
+      if (!Array.isArray(saved)) return all.length <= 2 ? [...all] : [];
+      return all.filter(name => saved.includes(name));
+    }
+    function saveSelectedLanguages(names) {
+      localStorage.setItem('studioQuickLanguages', JSON.stringify(names));
+    }
+    // The switch while live: the picked languages, plus the current one if it was unpicked.
+    function quickLanguages() {
+      const list = selectedLanguages();
       const current = $('broadcastChannel').value;
-      if (current && all.includes(current) && !list.includes(current)) list.push(current);
+      if (current && state.languages.includes(current) && !list.includes(current)) list.push(current);
       return list;
+    }
+    // Before going live, start on the last-used language if picked, else the first picked one.
+    function syncStartLanguage(selected) {
+      const current = $('broadcastChannel').value;
+      if (selected.includes(current)) return;
+      const lastUsed = currentPublisher()?.channel_name;
+      $('broadcastChannel').value = selected.includes(lastUsed) ? lastUsed : (selected[0] || '');
     }
     const listenerMedia = new SoundcastStudioMedia.ListenerMedia({
       audio: $('monitorAudio'),
@@ -664,7 +659,6 @@
       stage.classList.toggle('blocked', !live && state.blocked);
       $('identity').classList.toggle('hidden', !live);
       $('identity').textContent = $('broadcastChannel').value || 'On air';
-      $('broadcastName').classList.toggle('hidden', live);
       $('mutedWord').classList.toggle('hidden', !(live && micMuted));
       $('listenerLine').classList.toggle('hidden', !live);
       $('setup').classList.toggle('hidden', live);
@@ -674,7 +668,8 @@
       $('startBroadcastBtn').classList.toggle('hidden', live);
       $('startBroadcastBtn').disabled = state.starting;
       renderQuickSwitch();
-      $('startBroadcastBtn').textContent = state.starting ? 'Connecting…' : state.blocked ? 'Try again' : 'Go live';
+      const startOn = $('broadcastChannel').value;
+      $('startBroadcastBtn').textContent = state.starting ? 'Connecting…' : state.blocked ? 'Try again' : startOn ? `Go live on ${startOn}` : 'Go live';
       $('livePair').classList.toggle('hidden', !live);
       $('muteBroadcastBtn').classList.toggle('hidden', !live || micMuted);
       $('unmuteBroadcastBtn').classList.toggle('hidden', !live || !micMuted);
@@ -683,38 +678,37 @@
       else $('micStatus').textContent = state.mediaStatus || 'Ready';
       $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
     }
-    function savePins(next) {
-      localStorage.setItem('studioQuickLanguages', JSON.stringify(next));
-    }
     function renderQuickSwitch() {
-      const current = $('broadcastChannel').value;
       const live = publisherMedia.active;
       const all = state.languages;
-      const filtered = all.length > 2 && all.filter(name => savedPins().includes(name)).length >= 2;
-      if (live || all.length < 3) choosingPins = false;
-      const editing = choosingPins;
-      const shown = editing ? [...all] : quickLanguages();
-      $('languageFilter').classList.toggle('hidden', live || all.length < 3);
-      $('languageFilter').setAttribute('aria-pressed', String(editing));
-      $('languageFilter').textContent = editing ? 'Done' : (filtered ? 'Edit' : 'Show fewer');
-      $('languageHint').classList.toggle('hidden', !editing);
-      $('languageLabel').textContent = editing ? 'Languages on this row' : 'Language';
-      // Before going live even a single language shows as a button, so the choice is visible.
+      const selected = selectedLanguages();
+      if (!live) syncStartLanguage(selected);
+      const current = $('broadcastChannel').value;
+      const picking = !live && all.length > 1;
+      const shown = live ? quickLanguages() : [...all];
+      $('languageLabel').textContent = picking ? 'Languages you will speak' : 'Language';
+      $('languageHint').classList.toggle('hidden', !picking);
+      $('languageHint').textContent = !selected.length
+        ? 'Tap each language you will speak. While live, you switch between them in one tap.'
+        : selected.length === 1
+          ? `You will speak ${current}. Tap more languages to switch between them while live.`
+          : `You start on ${current}. While live, tap to switch between ${selected.join(', ')}.`;
+      // While live the row is only worth showing with something to switch to.
       const show = shown.length >= (live ? 2 : 1);
       $('quickSwitch').classList.toggle('hidden', !show);
-      $('quickSwitch').classList.toggle('editing', editing);
       if (!show) { $('quickSwitch').replaceChildren(); return; }
       $('quickSwitch').replaceChildren(...shown.map(name => {
         const choice = document.createElement('button');
         choice.type = 'button';
-        choice.textContent = !editing && switchingLanguage && name === current && live ? `${name}\u2026` : name;
-        choice.setAttribute('aria-pressed', String(editing ? savedPins().includes(name) : name === current));
-        choice.disabled = !editing && (switchingLanguage || state.starting);
+        choice.textContent = switchingLanguage && name === current && live ? `${name}\u2026` : name;
+        choice.setAttribute('aria-pressed', String(picking ? selected.includes(name) : name === current));
+        choice.disabled = live && switchingLanguage || state.starting;
         choice.addEventListener('click', () => {
-          if (!editing) { switchLanguage(name); return; }
-          const pins = savedPins();
-          savePins(pins.includes(name) ? pins.filter(item => item !== name) : [...pins, name]);
-          renderQuickSwitch();
+          if (!picking) { switchLanguage(name); return; }
+          const next = selected.includes(name) ? selected.filter(item => item !== name) : [...selected, name];
+          saveSelectedLanguages(next);
+          if (state.mediaStatus === 'Pick the languages you will speak') state.mediaStatus = '';
+          renderStage();
           renderCue();
         });
         return choice;
@@ -1020,8 +1014,6 @@
       $('speakBtn').classList.toggle('hidden', !isOwner());
       setChatOpen(localStorage.getItem('studioChatOpen') === 'true');
       connectLive();
-      const savedName = localStorage.getItem('studioBroadcastName');
-      if (savedName && !$('broadcastName').value) $('broadcastName').value = savedName;
       const [data, languageData] = await Promise.all([api('/api/publishers'), api('/api/languages')]);
       state.publishers = data.publishers;
       state.activePublisherId = Number(localStorage.getItem('studioPublisherId')) || null;
@@ -1045,7 +1037,7 @@
       const text = $('chatText').value.trim();
       if (!text) return;
       if (state.ws?.readyState !== WebSocket.OPEN) return toast('Message connection is not ready yet');
-      state.ws.send(JSON.stringify({ type: 'chat-send', data: { scope: $('chatTarget').value, text, senderName: $('broadcastName').value.trim() || 'Studio' } }));
+      state.ws.send(JSON.stringify({ type: 'chat-send', data: { scope: $('chatTarget').value, text, senderName: $('broadcastChannel').value ? `${$('broadcastChannel').value} speaker` : 'Studio' } }));
       $('chatText').value = '';
     }
     function startRecordTimer() {
@@ -1120,11 +1112,10 @@
       } catch (error) { status(error.message); }
     }
     async function startBroadcast({ keepMute = false } = {}) {
-      const typedName = $('broadcastName').value.trim();
       const channel_name = $('broadcastChannel').value;
-      // A name is optional; without one the board, recording and transcript show the language instead.
-      const name = typedName || `${channel_name} speaker`;
-      if (!channel_name) { state.mediaStatus = 'Choose a language'; renderStage(); return; }
+      // Speakers are named after their language on the board, in recordings and in transcripts.
+      const name = `${channel_name} speaker`;
+      if (!channel_name) { state.mediaStatus = 'Pick the languages you will speak'; renderStage(); return; }
       state.starting = true;
       state.blocked = false;
       renderStage();
@@ -1141,7 +1132,6 @@
           pub = await api(`/api/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
           Object.assign(currentPublisher(), pub);
         }
-        localStorage.setItem('studioBroadcastName', typedName);
         localStorage.setItem('studioPublisherId', String(pub.id));
         const muted = keepMute && micMuted;
         await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value, noiseSuppression, muted });
@@ -1456,11 +1446,6 @@
       else startPreview();
     });
     $('broadcastChannel').addEventListener('change', () => { renderCue(); renderQuickSwitch(); });
-    $('languageFilter').addEventListener('click', () => {
-      choosingPins = !choosingPins;
-      renderQuickSwitch();
-      renderCue();
-    });
     $('noiseBtn').addEventListener('click', async () => {
       const next = !noiseSuppression;
       if (publisherMedia.active) {
@@ -1475,7 +1460,6 @@
         startPreview();
       }
     });
-    $('broadcastName').addEventListener('change', () => localStorage.setItem('studioBroadcastName', $('broadcastName').value.trim()));
     async function hearChannel(channelName) {
       try {
         if (listenerMedia.active) await listenerMedia.stop();
