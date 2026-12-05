@@ -55,16 +55,6 @@
   .cover .lead { font-size: 12pt; color: #cfd6e2; }
   .cover table { position: absolute; left: 22mm; right: 22mm; bottom: 24mm; width: auto; background: white; color: var(--ink); }
   .cover td:first-child { background: #f3f4f6; color: var(--muted); width: 38mm; }
-  /* Listener card */
-  .card { border: 3px solid #12a08a; border-radius: 16px; padding: 12mm 12mm 9mm; text-align: center; margin-top: 12mm; }
-  .card .k { color: #12a08a; font-weight: 700; font-size: 10pt; }
-  .card h1 { font-size: 30pt; margin: 4mm 0 8mm; }
-  .card .qrs { display: flex; gap: 10mm; justify-content: center; }
-  .card .q { border: 1px solid var(--line); border-radius: 12px; padding: 7mm 6mm; width: 75mm; }
-  .card .q img { width: 48mm; height: 48mm; margin: 4mm 0; }
-  .card .num { display: inline-block; flex: none; text-align: center; width: 30px; height: 30px; border-radius: 50%; background: #12a08a; color: white; font-weight: 700; line-height: 30px; margin-right: 8px; }
-  .card .big { font: 700 15pt "IBM Plex Mono", Menlo, monospace; }
-  .card .small { font-size: 9pt; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -122,7 +112,7 @@
     <tr><td>Interpreters and owner</td><td><code>https://{{server.host}}/studio</code> (note the <strong>s</strong> in https)</td></tr>
   </table>
   <div class="callout">The team PIN and the owner password are kept in the site password manager. Give the PIN to interpreters privately, on the day; never print it on public signs. The PIN used to be called the <em>room PIN</em>; it is the same thing.</div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 2 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 2 of 12</span></div>
 </section>
 
 <!-- 3. Checklist -->
@@ -132,7 +122,7 @@
   <ul class="check">
     <li>Confirm which language channels are needed. Add any missing ones (Guide C, step 6).</li>
     <li>Send interpreters the team PIN privately, with this guide's Guide B.</li>
-    <li>Print the listener card (page 5) and place it at the entrances and on seats.</li>
+    <li>Print the listener card (a separate sheet, <code>scan-to-listen.pdf</code>) and place it at the entrances and on seats.</li>
   </ul>
   <h2>One hour before</h2>
   <ul class="check">
@@ -155,7 +145,7 @@
     <li>Owner: read through the transcripts and fix obvious mistakes (Guide C, step 5).</li>
     <li>If the PIN was shared widely, change it (Guide C, step 6).</li>
   </ul>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 3 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 3 of 12</span></div>
 </section>
 
 <!-- 4. Guide A -->
@@ -178,26 +168,7 @@
       <div class="cap">The listener page with EN/ZH chosen.</div>
     </div>
   </div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 4 of 13</span></div>
-</section>
-
-<!-- 5. Listener card -->
-<section class="page">
-  <div class="card">
-    <div class="k">Live translation · Terjemahan langsung · 同声传译</div>
-    <h1>Listen on your phone</h1>
-    <div class="qrs">
-      <div class="q"><div><span class="num">1</span><strong>Join the Wi-Fi</strong></div><img src="{{qr.wifi}}"><div class="big">{{wifi.guest}}</div><div class="small">no password · if asked, choose <em>Stay connected</em></div></div>
-      <div class="q"><div><span class="num">2</span><strong>Open the page</strong></div><img src="{{qr.page}}"><div class="big">http://{{server.host}}</div><div class="small">or type it in full in the address bar</div></div>
-    </div>
-    <div style="margin:9mm 0 6mm; display:flex; justify-content:center; align-items:center; gap:8px; text-align:left">
-      <span class="num">3</span><div><span style="font-size:14pt">Choose your language and tap <strong>Start Listening</strong></span><br><span class="small">Please use headphones</span></div>
-    </div>
-    <p class="small">Imbas kod QR 1 untuk Wi-Fi, kemudian kod QR 2, atau taip <strong>http://{{server.host}}</strong>. Pilih bahasa.</p>
-    <p class="small">扫描二维码 1 连接 Wi-Fi，再扫描二维码 2，或输入 <strong>http://{{server.host}}</strong>，然后选择语言。</p>
-  </div>
-  <p class="cap" style="text-align:center;margin-top:3mm">Listener card. Print on A4 and display at entrances, or cut and place on seats.</p>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 5 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 4 of 12</span></div>
 </section>
 
 <!-- 6. Guide B part 1 -->
@@ -221,7 +192,7 @@
   </ol>
   <div class="shot" style="width:82%"><img src="images/pub-ready.png"></div>
   <div class="cap">Ready to broadcast. (5) lets you hear another language; (6) opens Messages.</div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 6 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 5 of 12</span></div>
 </section>
 
 <!-- 7. Guide B part 2 -->
@@ -245,7 +216,7 @@
   </ol>
   <div class="shot"><img src="images/chat.png"></div>
   <div class="cap">Messages, open beside the studio. Owner-only messages are marked in purple.</div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 7 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 6 of 12</span></div>
 </section>
 
 <!-- 8. Guide C part 1 -->
@@ -261,7 +232,7 @@
     <li><strong>Record the event.</strong> Click <strong>Record</strong>. The pill says <em>Starting transcription</em> while the transcriber loads; the first start of the day can take up to a minute. When the dot turns red the event is recording. Every channel is recorded separately.<br>If transcription cannot start, the studio offers <strong>Record without transcription</strong> or <strong>Try transcription again</strong>. Nothing is recorded until you choose one.</li>
     <li><strong>Name the event.</strong> A name box appears next to the pill while recording. Replace the automatic name (for example <em>Event 2026-12-07 09:30</em>) with something like <em>2026-12-07 Sunday service</em> and press Enter.</li>
   </ol>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 8 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 7 of 12</span></div>
 </section>
 
 <!-- 9. Guide C part 2 -->
@@ -275,7 +246,7 @@
   <div class="shot" style="width:60%"><img src="images/owner-stop-confirm.png"></div>
   <div class="cap">The confirmation click.</div>
   <div class="callout"><strong>Speak.</strong> To make an announcement yourself, click <strong>Speak</strong> in the header. The interpreter panel from Guide B opens above the channel list; use it the same way. Click Speak again to close it once you have stopped.</div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 9 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 8 of 12</span></div>
 </section>
 
 <!-- 10. Guide C part 3 -->
@@ -300,7 +271,7 @@
       <p>{{recordings.note}}</p>
     </div>
   </div>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 10 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 9 of 12</span></div>
 </section>
 
 <!-- 11. Troubleshooting -->
@@ -329,7 +300,7 @@
     <tr><td>AV lead (Soundcast owner)</td><td>{{contacts.avLead.name}}</td><td>{{contacts.avLead.phone}}</td></tr>
     <tr><td>Network technician</td><td>{{contacts.network.name}}</td><td>{{contacts.network.phone}}</td></tr>
   </table>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 11 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 10 of 12</span></div>
 </section>
 
 <!-- 12. Behind the scenes -->
@@ -355,7 +326,7 @@
     <li>The audio port range (UDP 40000–49999) is the software default and is not pinned in the settings. Pin it ({{network.portRiskReference}}).</li>
     <li>The {{server.host}} certificate is self-issued, so interpreters see a warning once per device.</li>
   </ul>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 12 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 11 of 12</span></div>
 </section>
 <!-- 13. What changed -->
 <section class="page">
@@ -371,7 +342,7 @@
     <tr><td>Live publishers listed in the recording panel</td><td>Owner's <strong>channel list</strong>, always on screen</td></tr>
     <tr><td>Recording folders named <code>main_…</code> in local time</td><td><code>soundcast_…</code>, in UTC</td></tr>
   </table>
-  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 13 of 13</span></div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 12 of 12</span></div>
 </section>
 </body>
 </html>
