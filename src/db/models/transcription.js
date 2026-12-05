@@ -1,75 +1,68 @@
 import { getDatabase } from '../database.js';
 
+const SESSION_COLUMNS = 'id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message';
+const STREAM_COLUMNS = 'id, session_id, channel_name, producer_id, publisher_id, producer_name, status, started_at, stopped_at';
+const SEGMENT_COLUMNS = 'id, session_id, stream_id, channel_name, producer_id, publisher_id, segment_file, text_content, timestamp_start_ms, timestamp_end_ms, confidence_score, language, created_at';
+const DOC_COLUMNS = 'd.id, d.session_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at';
+
 function nowIso() {
   return new Date().toISOString();
 }
 
-export function createTranscriptionSession({ room_id, recording_id, event_name, model_name }) {
+export function createTranscriptionSession({ recording_id, event_name, model_name }) {
   const db = getDatabase();
   const stmt = db.prepare(`
     INSERT INTO transcription_sessions_v2
-      (room_id, recording_id, event_name, model_name, status, started_at)
-    VALUES (?, ?, ?, ?, 'active', ?)
+      (recording_id, event_name, model_name, status, started_at)
+    VALUES (?, ?, ?, 'active', ?)
   `);
-  const result = stmt.run(room_id, recording_id, event_name, model_name, nowIso());
+  const result = stmt.run(recording_id, event_name, model_name, nowIso());
   return getTranscriptionSessionById(result.lastInsertRowid);
 }
 
 export function getTranscriptionSessionById(id) {
   const db = getDatabase();
   return db.prepare(`
-    SELECT id, room_id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message
+    SELECT ${SESSION_COLUMNS}
     FROM transcription_sessions_v2
     WHERE id = ?
   `).get(id);
 }
 
-export function getTranscriptionSessionByRoomAndId(room_id, session_id) {
+export function listTranscriptionSessions(limit = 20, offset = 0) {
   const db = getDatabase();
   return db.prepare(`
-    SELECT id, room_id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message
+    SELECT ${SESSION_COLUMNS}
     FROM transcription_sessions_v2
-    WHERE room_id = ? AND id = ?
-    LIMIT 1
-  `).get(room_id, session_id);
-}
-
-export function listTranscriptionSessionsByRoom(room_id, limit = 20, offset = 0) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT id, room_id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message
-    FROM transcription_sessions_v2
-    WHERE room_id = ?
     ORDER BY started_at DESC
     LIMIT ? OFFSET ?
-  `).all(room_id, limit, offset);
+  `).all(limit, offset);
 }
 
-export function countTranscriptionSessionsByRoom(room_id) {
+export function countTranscriptionSessions() {
   const db = getDatabase();
   const row = db.prepare(`
     SELECT COUNT(*) as total
     FROM transcription_sessions_v2
-    WHERE room_id = ?
-  `).get(room_id);
+  `).get();
   return row?.total || 0;
 }
 
-export function getActiveTranscriptionSessionByRoomId(room_id) {
+export function getActiveTranscriptionSession() {
   const db = getDatabase();
   return db.prepare(`
-    SELECT id, room_id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message
+    SELECT ${SESSION_COLUMNS}
     FROM transcription_sessions_v2
-    WHERE room_id = ? AND status = 'active'
+    WHERE status = 'active'
     ORDER BY started_at DESC
     LIMIT 1
-  `).get(room_id);
+  `).get();
 }
 
 export function listActiveTranscriptionSessions() {
   const db = getDatabase();
   return db.prepare(`
-    SELECT id, room_id, recording_id, event_name, model_name, status, started_at, stopped_at, error_message
+    SELECT ${SESSION_COLUMNS}
     FROM transcription_sessions_v2
     WHERE status = 'active'
     ORDER BY started_at ASC
@@ -86,9 +79,17 @@ export function stopTranscriptionSession(session_id, status = 'stopped', error_m
   return getTranscriptionSessionById(session_id);
 }
 
+function getTranscriptionStreamById(id) {
+  const db = getDatabase();
+  return db.prepare(`
+    SELECT ${STREAM_COLUMNS}
+    FROM transcription_streams_v2
+    WHERE id = ?
+  `).get(id);
+}
+
 export function upsertTranscriptionStream({
   session_id,
-  room_id,
   channel_name,
   producer_id,
   publisher_id = null,
@@ -103,37 +104,18 @@ export function upsertTranscriptionStream({
   if (existing) {
     db.prepare(`
       UPDATE transcription_streams_v2
-      SET room_id = ?, channel_name = ?, publisher_id = ?, producer_name = ?, status = 'active', stopped_at = NULL
+      SET channel_name = ?, publisher_id = ?, producer_name = ?, status = 'active', stopped_at = NULL
       WHERE id = ?
-    `).run(room_id, channel_name, publisher_id, producer_name, existing.id);
+    `).run(channel_name, publisher_id, producer_name, existing.id);
     return getTranscriptionStreamById(existing.id);
   }
 
   const result = db.prepare(`
     INSERT INTO transcription_streams_v2
-      (session_id, room_id, channel_name, producer_id, publisher_id, producer_name, status, started_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
-  `).run(session_id, room_id, channel_name, producer_id, publisher_id, producer_name, nowIso());
+      (session_id, channel_name, producer_id, publisher_id, producer_name, status, started_at)
+    VALUES (?, ?, ?, ?, ?, 'active', ?)
+  `).run(session_id, channel_name, producer_id, publisher_id, producer_name, nowIso());
   return getTranscriptionStreamById(result.lastInsertRowid);
-}
-
-export function getTranscriptionStreamById(id) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT id, session_id, room_id, channel_name, producer_id, publisher_id, producer_name, status, started_at, stopped_at
-    FROM transcription_streams_v2
-    WHERE id = ?
-  `).get(id);
-}
-
-export function getActiveTranscriptionStreamsBySession(session_id) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT id, session_id, room_id, channel_name, producer_id, publisher_id, producer_name, status, started_at, stopped_at
-    FROM transcription_streams_v2
-    WHERE session_id = ? AND status = 'active'
-    ORDER BY started_at ASC
-  `).all(session_id);
 }
 
 export function stopTranscriptionStream(session_id, producer_id, status = 'stopped') {
@@ -157,7 +139,6 @@ export function stopAllTranscriptionStreamsBySession(session_id, status = 'stopp
 export function createTranscriptSegment({
   session_id,
   stream_id,
-  room_id,
   channel_name,
   producer_id,
   publisher_id = null,
@@ -171,12 +152,11 @@ export function createTranscriptSegment({
   const db = getDatabase();
   const result = db.prepare(`
     INSERT INTO transcript_segments_v2
-      (session_id, stream_id, room_id, channel_name, producer_id, publisher_id, segment_file, text_content, timestamp_start_ms, timestamp_end_ms, confidence_score, language, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (session_id, stream_id, channel_name, producer_id, publisher_id, segment_file, text_content, timestamp_start_ms, timestamp_end_ms, confidence_score, language, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     session_id,
     stream_id,
-    room_id,
     channel_name,
     producer_id,
     publisher_id,
@@ -189,71 +169,56 @@ export function createTranscriptSegment({
     nowIso()
   );
   return db.prepare(`
-    SELECT id, session_id, stream_id, room_id, channel_name, producer_id, publisher_id, segment_file, text_content, timestamp_start_ms, timestamp_end_ms, confidence_score, language, created_at
+    SELECT ${SEGMENT_COLUMNS}
     FROM transcript_segments_v2
     WHERE id = ?
   `).get(result.lastInsertRowid);
 }
 
-export function listTranscriptDocsByRoom(room_id) {
+export function listTranscriptDocsBySession(session_id) {
   const db = getDatabase();
   return db.prepare(`
-    SELECT d.id, d.session_id, d.room_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at
+    SELECT ${DOC_COLUMNS}
     FROM transcript_docs_v2 d
-    JOIN transcription_sessions_v2 s ON s.id = d.session_id
-    WHERE d.room_id = ? AND s.status = 'active'
+    WHERE d.session_id = ?
     ORDER BY d.channel_name ASC
-  `).all(room_id);
+  `).all(session_id);
 }
 
-export function listTranscriptDocsBySession(room_id, session_id) {
+export function getTranscriptDocBySessionChannel(session_id, channel_name) {
   const db = getDatabase();
   return db.prepare(`
-    SELECT d.id, d.session_id, d.room_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at
+    SELECT ${DOC_COLUMNS}
     FROM transcript_docs_v2 d
-    WHERE d.room_id = ? AND d.session_id = ?
-    ORDER BY d.channel_name ASC
-  `).all(room_id, session_id);
-}
-
-export function getTranscriptDocByRoomChannel(room_id, channel_name) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT d.id, d.session_id, d.room_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at
-    FROM transcript_docs_v2 d
-    JOIN transcription_sessions_v2 s ON s.id = d.session_id
-    WHERE d.room_id = ? AND d.channel_name = ? AND s.status = 'active'
-    ORDER BY d.updated_at DESC
+    WHERE d.session_id = ? AND d.channel_name = ?
     LIMIT 1
-  `).get(room_id, channel_name);
+  `).get(session_id, channel_name);
 }
 
-export function getTranscriptDocBySessionChannel(room_id, session_id, channel_name) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT d.id, d.session_id, d.room_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at
-    FROM transcript_docs_v2 d
-    WHERE d.room_id = ? AND d.session_id = ? AND d.channel_name = ?
-    LIMIT 1
-  `).get(room_id, session_id, channel_name);
-}
-
-export function getLatestTranscriptDocByRoomEventChannel(room_id, event_name, channel_name) {
+export function getLatestTranscriptDocByEventChannel(event_name, channel_name) {
   if (!event_name) return null;
   const db = getDatabase();
   return db.prepare(`
-    SELECT d.id, d.session_id, d.room_id, d.channel_name, d.text_content, d.revision, d.updated_at, d.created_at
+    SELECT ${DOC_COLUMNS}
     FROM transcript_docs_v2 d
     JOIN transcription_sessions_v2 s ON s.id = d.session_id
-    WHERE d.room_id = ? AND d.channel_name = ? AND s.event_name = ?
+    WHERE d.channel_name = ? AND s.event_name = ?
     ORDER BY d.updated_at DESC
     LIMIT 1
-  `).get(room_id, channel_name, event_name);
+  `).get(channel_name, event_name);
+}
+
+function getTranscriptDocById(id) {
+  const db = getDatabase();
+  return db.prepare(`
+    SELECT ${DOC_COLUMNS}
+    FROM transcript_docs_v2 d
+    WHERE d.id = ?
+  `).get(id);
 }
 
 export function upsertTranscriptDoc({
   session_id,
-  room_id,
   channel_name,
   text_content,
   revision
@@ -271,56 +236,31 @@ export function upsertTranscriptDoc({
       SET text_content = ?, revision = ?, updated_at = ?
       WHERE id = ?
     `).run(text_content, revision, nowIso(), existing.id);
-    return db.prepare(`
-      SELECT id, session_id, room_id, channel_name, text_content, revision, updated_at, created_at
-      FROM transcript_docs_v2
-      WHERE id = ?
-    `).get(existing.id);
+    return getTranscriptDocById(existing.id);
   }
 
   const result = db.prepare(`
     INSERT INTO transcript_docs_v2
-      (session_id, room_id, channel_name, text_content, revision, updated_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(session_id, room_id, channel_name, text_content, revision, nowIso(), nowIso());
-  return db.prepare(`
-    SELECT id, session_id, room_id, channel_name, text_content, revision, updated_at, created_at
-    FROM transcript_docs_v2
-    WHERE id = ?
-  `).get(result.lastInsertRowid);
-}
-
-export function listTranscriptSegmentsByRoomChannel(room_id, channel_name, limit = 200) {
-  const db = getDatabase();
-  return db.prepare(`
-    SELECT id, session_id, stream_id, room_id, channel_name, producer_id, publisher_id, segment_file, text_content, timestamp_start_ms, timestamp_end_ms, confidence_score, language, created_at
-    FROM transcript_segments_v2
-    WHERE room_id = ? AND channel_name = ?
-    ORDER BY created_at DESC
-    LIMIT ?
-  `).all(room_id, channel_name, limit);
+      (session_id, channel_name, text_content, revision, updated_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(session_id, channel_name, text_content, revision, nowIso(), nowIso());
+  return getTranscriptDocById(result.lastInsertRowid);
 }
 
 export default {
   createTranscriptionSession,
   getTranscriptionSessionById,
-  getTranscriptionSessionByRoomAndId,
-  listTranscriptionSessionsByRoom,
-  countTranscriptionSessionsByRoom,
-  getActiveTranscriptionSessionByRoomId,
+  listTranscriptionSessions,
+  countTranscriptionSessions,
+  getActiveTranscriptionSession,
   listActiveTranscriptionSessions,
   stopTranscriptionSession,
   upsertTranscriptionStream,
-  getTranscriptionStreamById,
-  getActiveTranscriptionStreamsBySession,
   stopTranscriptionStream,
   stopAllTranscriptionStreamsBySession,
   createTranscriptSegment,
-  listTranscriptDocsByRoom,
   listTranscriptDocsBySession,
-  getTranscriptDocByRoomChannel,
   getTranscriptDocBySessionChannel,
-  getLatestTranscriptDocByRoomEventChannel,
-  upsertTranscriptDoc,
-  listTranscriptSegmentsByRoomChannel
+  getLatestTranscriptDocByEventChannel,
+  upsertTranscriptDoc
 };

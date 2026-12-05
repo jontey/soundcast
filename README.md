@@ -1,22 +1,20 @@
 # Soundcast
 
-Soundcast is a real-time audio broadcasting platform built with Node.js, Fastify, mediasoup, and WebSockets. It supports room management, publisher token flows, listener playback, and room recording.
+Soundcast is a real-time audio broadcasting platform built with Node.js, Fastify, mediasoup, and WebSockets. One instance runs one broadcast with several channels, one per language. Publishers broadcast from the studio, listeners pick a channel, and the owner can record and live-transcribe.
 
 ## Features
 
-- Real-time one-to-many audio broadcasting over WebRTC
-- Room and publisher management via the built-in admin dashboard
-- Publisher token authentication
-- Live publisher/listener status in the admin dashboard
-- Room recording with per-track output
-- Live room transcription (MLX sidecar on macOS Apple Silicon)
+- Real-time one-to-many audio broadcasting over WebRTC, one channel per language
+- Studio for the owner, co-hosts and publishers: broadcast, monitor, team chat, live channel counts
+- Recording with per-track output, labelled with an editable event name
+- Live transcription with collaborative editing in the studio (MLX sidecar on macOS Apple Silicon)
 - Embedded SFU signaling at `/ws` (client-derived `ws(s)://<host>/ws`)
 
 ## Architecture
 
 - Backend: Fastify + mediasoup + SQLite (`better-sqlite3`)
 - Frontend: static HTML/CSS/JavaScript served by the backend
-- Signaling: WebSocket endpoints for publisher/listener/admin
+- Signaling: WebSocket endpoints for the SFU (`/ws`), listener config (`/ws/listen`), the studio feed (`/ws/studio`) and transcripts (`/ws/transcripts/:channel`)
 
 ## Quick Start
 
@@ -44,45 +42,47 @@ npm run dev
 npm start
 ```
 
-On first start, a default `main` room is created automatically.
-
-Open `/studio` and sign in as owner with `ADMIN_PASSWORD`. Set a room PIN there,
-then give co-hosts and publishers the studio address, room code, and PIN. A room
-PIN grants access only to that room; anyone with the PIN can choose a publisher
-identity, so share it only with the room team.
+Open `/studio` and sign in as owner with `ADMIN_PASSWORD`. Set the team PIN and the
+available languages there, then give co-hosts and publishers the studio address and PIN.
+Anyone with the PIN can choose a publisher identity, so share it only with the team.
 Use HTTPS when people sign in over a network outside a trusted local setup.
+
+Databases from the multi-room versions are upgraded automatically on first start: the
+`main` room's PIN and languages carry over, and event names move onto recordings.
+Stop any recording before upgrading, and rehearse on a copy first with
+`scripts/rehearse-upgrade.mjs` (see [docs/air-gapped-deployment.md](docs/air-gapped-deployment.md#upgrading-an-existing-install)).
+
+## Tests
+
+- `npm test` runs the end-to-end suite against this build. It uses a stand-in transcription
+  engine; `SC_ASR=real npm test` uses the real sidecar (run this before a release).
+- `npm run test:diff` runs the same scenarios against an older checkout (`SC_OLD_BUILD`) and
+  fails on any difference not listed in `tests/expected-differences.json`.
+- `tests/load/` has a listener load test; see its README.
 
 ## Primary Endpoints
 
-- `GET /api/config`
-- `GET|POST|PUT|DELETE /api/rooms...`
-- `GET|POST|PUT|DELETE /api/rooms/:room_slug/publishers...`
-- `POST /api/rooms/:room_slug/recordings/start`
-- `POST /api/rooms/:room_slug/recordings/stop`
-- `GET /api/rooms/:room_slug/recordings/status`
-- `GET /api/rooms/:room_slug/recordings`
-- `GET /api/rooms/:room_slug/transcriptions/current`
-- `GET /api/rooms/:room_slug/transcriptions/channels/:channel_name`
-- `GET /api/rooms/:room_slug/transcriptions/sessions?limit=&offset=`
-- `GET /api/rooms/:room_slug/transcriptions/sessions/:session_id`
-- `GET /api/rooms/:room_slug/transcriptions/sessions/:session_id/channels/:channel_name`
+All endpoints need a studio session. Owner-only ones are marked.
+
+- `POST /api/auth/login` (`{ role: "admin", password }` or `{ role: "team", pin }`), `GET /api/auth/me`, `POST /api/auth/logout`
+- `GET|PUT /api/access` (owner: team PIN)
+- `GET|PUT /api/languages`
+- `GET|POST /api/publishers`, `PUT /api/publishers/:id`
+- `POST /api/recordings/start`, `POST /api/recordings/stop` (owner)
+- `PUT /api/recordings/:id` (owner: rename the event)
+- `GET /api/recordings`, `GET /api/recordings/status`
+- `GET /api/transcriptions/current`
+- `GET /api/transcriptions/channels/:channel_name`
+- `POST /api/transcriptions/channels/:channel_name/restart`
+- `GET /api/transcriptions/sessions?limit=&offset=`
+- `GET /api/transcriptions/sessions/:session_id`
+- `GET /api/transcriptions/sessions/:session_id/channels/:channel_name`
+- `POST /api/transcriptions/sessions/:session_id/stop`
 
 ## Web UI
 
-- `http://localhost:3000/studio` (owner, co-host, and publisher workspace)
-- `http://localhost:3000/` (default listener for the `main` room)
-- `http://localhost:3000/admin` (admin dashboard: rooms, publishers, recordings, transcripts)
-- `http://localhost:3000/room/:slug/publish?token=...` (publisher)
-- `http://localhost:3000/room/:slug/listen` (listener)
-
-## CLI
-
-```bash
-node src/cli/manage.js create-room "Main Stage" main
-node src/cli/manage.js list-rooms
-node src/cli/manage.js create-publisher 1 main "Main Speaker"
-node src/cli/manage.js list-publishers 1
-```
+- `http://localhost:3000/` (listener)
+- `http://localhost:3000/studio` (owner, co-host, and publisher workspace, including transcripts)
 
 ## MLX Transcription Sidecar (Local)
 
@@ -109,6 +109,4 @@ Current scope:
 - transcription is enabled only on macOS Apple Silicon when sidecar health is ready
 - recording works cross-platform
 
-## Ground-Up Rebuild Spec
-
-Transcription features were intentionally removed. The replacement architecture plan is documented in [docs/ARCHITECTURE_REBUILD.md](docs/ARCHITECTURE_REBUILD.md).
+See [docs/live-transcription-v1.md](docs/live-transcription-v1.md) for how transcription works.

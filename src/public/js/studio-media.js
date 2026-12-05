@@ -31,12 +31,12 @@
       this.channelId = null;
     }
 
-    async start({ roomSlug, publisherId, channelName, deviceId }) {
+    async start({ publisherId, channelName, deviceId }) {
       await this.stop();
       if (this.disposed) throw new Error('Publisher disposed');
       this.stopping = false;
       const generation = ++this.generation;
-      this.channelId = `${roomSlug}:${channelName}`;
+      this.channelId = channelName;
       try {
         this.onStatus('Requesting microphone…');
         const constraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
@@ -58,7 +58,7 @@
           if (this.active && !this.stopping) {
             this.stopping = true;
             this.releaseLocal();
-            this.onStatus('Disconnected. Press Start broadcast to reconnect.');
+            this.onStatus('Disconnected. Press Go live to reconnect.');
           }
         };
 
@@ -81,7 +81,7 @@
         this.transport.on('connectionstatechange', (state) => {
           if ((state === 'failed' || state === 'closed') && !this.stopping) {
             this.stop().catch(() => {});
-            this.onStatus('Connection lost. Press Start broadcast to retry.');
+            this.onStatus('Connection lost. Press Go live to retry.');
           }
         });
         this.producer = await this.transport.produce({ track: this.stream.getAudioTracks()[0] });
@@ -173,7 +173,7 @@
       this.generation = 0;
     }
 
-    async start({ roomSlug, channelName }) {
+    async start({ channelName }) {
       await this.stop();
       if (this.disposed) throw new Error('Listener disposed');
       this.stopping = false;
@@ -198,7 +198,7 @@
         const device = new mediasoupClient.Device();
         await device.load({ routerRtpCapabilities: caps.data });
         const created = await this.socket.request('create-listener-transport', {
-          channelId: `${roomSlug}:${channelName}`,
+          channelId: channelName,
           displayName: 'Studio monitor'
         }, 'listener-transport-created');
         this.transport = device.createRecvTransport({ ...created.data, iceServers });

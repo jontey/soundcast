@@ -1,0 +1,32 @@
+{
+  "site": { "name": "Example Hall", "hall": "the example hall" },
+  "doc": {
+    "id": "AV-SC-001",
+    "version": "1.1",
+    "date": "1 January 2027",
+    "replaces": "Version 1.0. The studio has a new layout; see page 13 for what changed.",
+    "companion": "Network handbook"
+  },
+  "wifi": { "guest": "Hall_Translation", "main": "Hall", "staff": "Hall_Staff" },
+  "server": {
+    "name": "AV Mac mini",
+    "location": "in the AV rack",
+    "host": "listen.lan",
+    "ip": "192.168.1.10",
+    "user": "av",
+    "installDir": "~/soundcast",
+    "caddyfile": "~/Caddy/Caddyfile",
+    "nodeBin": "~/.local/share/fnm/node-versions/v24.13.0/installation/bin"
+  },
+  "network": {
+    "avName": "AV network",
+    "routerRules": "The router's translation rules",
+    "rulesReference": "network handover",
+    "portRiskReference": "network handover"
+  },
+  "recordings": { "note": "Copy recordings you want to keep to a shared drive, and delete old ones once a year." },
+  "contacts": {
+    "avLead": { "name": "AV lead", "phone": "000-000 0000" },
+    "network": { "name": "Network technician", "phone": "000-000 0000" }
+  }
+}

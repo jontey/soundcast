@@ -5,337 +5,753 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Soundcast Studio</title>
   <style>
-    :root { font-family: system-ui, sans-serif; color: #16233b; background: #f3f5fa; }
+    :root {
+      --ink: #16233b;
+      --muted: #52637c;
+      --line: #dce2ec;
+      --paper: #f3f5fa;
+      --navy: #192d56;
+      --navy-2: #2a4374;
+      --action: #2e54a6;
+      --soft: #e8edf8;
+      --green: #1f8a52;
+      --amber: #8a5a10;
+      --amber-bg: #fbf3e6;
+      --amber-mark: #d98516;
+      --red: #b3262e;
+      --live: #10203c;
+      --radius: 16px;
+      font-family: system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; }
-    header { background: #192d56; color: white; padding: 16px max(20px, calc((100vw - 1440px)/2)); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    h1 { font-size: 1.3rem; margin: 0; }
-    h2 { font-size: 1.1rem; margin: 0 0 14px; }
-    main { max-width: 1440px; margin: 24px auto; padding: 0 20px; }
-    .card { background: white; border: 1px solid #dce2ec; border-radius: 14px; padding: 20px; box-shadow: 0 3px 14px #192d560d; }
-    .login { max-width: 460px; margin: 8vh auto; }
-    .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
-    .field { display: flex; flex-direction: column; gap: 5px; min-width: 160px; flex: 1; }
-    label { font-weight: 600; font-size: .85rem; }
-    input, select, textarea, button { font: inherit; }
-    input, select, textarea { min-height: 42px; border: 1px solid #b9c4d6; border-radius: 8px; padding: 8px 10px; background: white; width: 100%; }
-    button, .button { min-height: 42px; padding: 9px 16px; border: 0; border-radius: 8px; background: #2e54a6; color: white; font-weight: 650; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
-    button.secondary, .button.secondary { background: #e8edf8; color: #19345d; }
-    button:disabled { opacity: .5; cursor: default; }
-    .stack { display: grid; gap: 18px; }
-    .workspace { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 18px; }
-    .pane { min-width: 0; }
-    .media-status { min-height: 26px; font-weight: 600; color: #234779; }
-    .meter { height: 12px; background: #e4eaf3; border-radius: 999px; overflow: hidden; margin: 16px 0; }
-    .meter span { display: block; height: 100%; width: 0; background: #36a56a; transition: width .1s; }
-    .media-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-    .media-actions button { flex: 1; }
-    .audio-player { width: 100%; margin-top: 18px; }
-    details { margin-top: 12px; }
-    summary { cursor: pointer; font-weight: 650; color: #294b89; }
-    .hint { color: #52637c; font-size: .87rem; line-height: 1.4; }
-    .error { color: #a5272f; min-height: 1.3em; }
-    .status { min-height: 1.3em; color: #24683c; }
-    .live-grid { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-    .live-pill { padding: 9px 12px; border-radius: 8px; background: #e8edf8; font-size: .9rem; }
-    .messages { flex: 1; min-height: 0; overflow: auto; background: #f7f9fc; border: 1px solid #dce2ec; border-radius: 8px; padding: 10px; font-size: .88rem; }
-    .chat-toggle { gap: 8px; background: #2a4374; }
-    .chat-toggle[aria-expanded="true"] { background: #34528c; }
-    .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #ff4d55; color: white; font-size: .75rem; display: inline-flex; align-items: center; justify-content: center; }
-    .chat-sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; background: white; border-left: 1px solid #dce2ec; box-shadow: -8px 0 30px #0b1a3526; z-index: 40; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-    .chat-sidebar-header { display: flex; align-items: center; justify-content: space-between; }
-    .chat-sidebar-header h2 { margin: 0; }
-    .chat-close { min-height: 36px; padding: 6px 12px; }
-    .chat-composer { display: grid; gap: 8px; }
-    .chat-composer .send-row { display: flex; gap: 8px; }
-    .chat-composer .send-row input { flex: 1; }
-    @media(min-width: 1100px) { body.chat-open { padding-right: 380px; } }
-    @media(max-width: 640px) { .chat-sidebar { width: 100vw; } }
+    body { margin: 0; min-height: 100vh; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--action);
+      outline-offset: 2px;
+    }
+    .hidden { display: none !important; }
+    h1, h2 { margin: 0; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 64px;
+      padding: 10px 20px;
+      background: var(--navy);
+      color: white;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    header h1 { font-size: 1.05rem; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+    .header-side { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+    .quiet {
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #d5def0;
+      min-height: 40px;
+      padding: 0 12px;
+      font-weight: 650;
+      transition: background .15s ease, color .15s ease;
+    }
+    @media (hover: hover) { .quiet:hover { color: white; } }
+    /* Toggles that are on (Speak, Messages, Room) read as pressed. */
+    .quiet[aria-pressed="true"], .quiet[aria-expanded="true"] { color: white; background: #ffffff26; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .lamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--navy-2);
+      font-weight: 650;
+      font-size: .92rem;
+      min-width: 0;
+    }
+    #lampText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #8da0c2; flex: none; }
+    .lamp.rec .dot { background: #ff4d55; box-shadow: 0 0 0 4px #ff4d5540; }
+    .lamp.arming .dot { background: #f0b429; }
+    .record, .ghost, .go, .unmute, .pair button, .restart {
+      border: 0;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .record { min-height: 40px; padding: 0 14px; background: white; color: var(--navy); }
+    .record.stop, .record.arming { background: transparent; color: white; box-shadow: inset 0 0 0 1.5px #ffffff88; }
+    .event-name {
+      width: min(220px, 24vw);
+      min-height: 40px;
+      border: 0;
+      border-radius: 8px;
+      padding: 0 10px;
+      background: #ffffff18;
+      color: white;
+    }
+    .event-name::placeholder { color: #ffffff99; }
+    .badge {
+      min-width: 18px;
+      height: 18px;
+      margin-left: 6px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ff4d55;
+      color: white;
+      font-size: .72rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    main { width: min(880px, calc(100% - 32px)); margin: 28px auto 96px; display: grid; gap: 14px; }
+    body.role-publisher main { width: min(560px, calc(100% - 32px)); }
+    .stage, .transcript, .cue, .room, .login, .failed {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 28px #192d560d;
+    }
+    .stage { padding: 28px; transition: background .2s ease, color .2s ease, border-color .2s ease; }
+    .kicker {
+      margin: 0 0 8px;
+      font-size: .78rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .name {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: transparent;
+      font-size: 1.7rem;
+      font-weight: 650;
+      letter-spacing: -.03em;
+      padding: 0 0 8px;
+      border-radius: 0;
+    }
+    .identity { margin: 0; font-size: 1.7rem; letter-spacing: -.03em; line-height: 1.15; }
+    .setup { display: grid; gap: 8px; margin-top: 18px; }
+    .setup label, .field label { font-size: .85rem; font-weight: 650; }
+    select, .text, textarea {
+      width: 100%;
+      min-height: 48px;
+      border: 1px solid #b9c4d6;
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: white;
+    }
+    textarea { min-height: 88px; resize: vertical; line-height: 1.45; }
+    .meter-wrap { margin-top: 22px; }
+    .meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: .85rem; color: var(--muted); margin-bottom: 8px; }
+    .meter { height: 18px; border-radius: 999px; background: #e4eaf3; overflow: hidden; }
+    .meter span { display: block; height: 100%; width: 0; background: var(--green); transition: width .08s linear; }
+    .meter.hot span { background: var(--amber-mark); }
+    .meter.clip span { background: var(--red); }
+    .mic-line { margin: 8px 0 0; font-size: .85rem; color: var(--muted); }
+    .mic-line button, .text-button { border: 0; background: transparent; color: var(--action); font-weight: 650; padding: 0; min-height: 32px; }
+    .mic-devices { margin-top: 8px; }
+    .go, .unmute { width: 100%; margin-top: 22px; min-height: 64px; border-radius: 14px; background: var(--action); color: white; font-size: 1.15rem; }
+    .go:active, .unmute:active, .record:active { transform: scale(.985); }
+    .pair { display: grid; grid-template-columns: 1.4fr .8fr; gap: 10px; margin-top: 22px; }
+    .pair .unmute { margin-top: 0; min-height: 64px; }
+    .pair button { min-height: 64px; border-radius: 14px; font-size: 1.05rem; }
+    .pair .mute { background: var(--soft); color: var(--navy); }
+    .pair .stop { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+    .stage.live { background: var(--live); color: white; border-color: var(--live); }
+    .stage.live .kicker { color: #ff8b90; }
+    .stage.live .meter { background: #ffffff22; }
+    .stage.live .meter-label, .stage.live .mic-line { color: #c9d4ea; }
+    .stage.live .mic-line button, .stage.muted .mic-line button { color: white; text-decoration: underline; text-underline-offset: 3px; }
+    .stage.live .pair .stop, .stage.muted .pair .stop { color: white; box-shadow: inset 0 0 0 1.5px #ffffff66; }
+    .stage.muted { background: #2c2416; color: white; border-color: #2c2416; }
+    .stage.muted .kicker, .stage.muted .meter-label, .stage.muted .mic-line { color: #f0c27a; }
+    .stage.muted .meter { background: #ffffff1f; }
+    .stage.live .mic-devices .hint, .stage.muted .mic-devices .hint { color: inherit; }
+    .muted-word { margin: 8px 0 0; font-size: 3rem; line-height: .95; letter-spacing: -.04em; font-weight: 750; }
+    .listeners { margin: 10px 0 0; font-size: 1.05rem; }
+    .blocked-copy, .failed-copy { margin: 8px 0 0; font-size: 1.05rem; line-height: 1.45; }
+    .failed { padding: 18px 20px; border-color: #f0c2c5; }
+    .failed-copy { color: var(--red); margin: 0 0 12px; }
+    .failed .go, .failed .ghost { width: auto; margin: 8px 8px 0 0; min-height: 48px; padding: 0 16px; }
+    .ghost { min-height: 42px; padding: 0 14px; background: var(--soft); color: var(--navy); }
+    .transcript, .cue, .room { padding: 16px 18px; }
+    .transcript-head, .cue, .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .transcript-head select { width: auto; min-width: 120px; }
+    .transcript-editor { min-height: 220px; margin-top: 8px; font-size: 1.05rem; }
+    .cue p { margin: 0; color: var(--muted); font-size: .92rem; }
+    .cue.on { background: var(--soft); border-color: #c9d5ee; }
+    .cue.on p { color: var(--navy); font-weight: 650; }
+    .cue-audio { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .board { display: grid; gap: 8px; }
+    .channel {
+      display: grid;
+      grid-template-columns: 18px minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 12px;
+      align-items: center;
+      width: 100%;
+      text-align: left;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: white;
+    }
+    .channel.selected { box-shadow: inset 3px 0 0 var(--action); }
+    .channel .mark { width: 10px; height: 10px; border-radius: 50%; background: #b7c3d6; }
+    .channel.live-row .mark { background: var(--green); }
+    .channel.gap { background: var(--amber-bg); border-color: #f0e0c4; }
+    .channel.gap .mark { background: var(--amber-mark); }
+    .channel strong { display: block; font-size: 1rem; }
+    .channel span { color: var(--muted); font-size: .9rem; }
+    .channel em { font-style: normal; font-weight: 700; color: var(--ink); }
+    .room { display: grid; gap: 24px; }
+    .room > div, #languageEditor, #listenerLinks { display: grid; gap: 8px; }
+    #listenerLinks { margin-top: 16px; }
+    .room h2 { font-size: 1rem; }
+    .room .inline .go { width: auto; margin-top: 0; min-height: 48px; padding: 0 20px; font-size: 1rem; }
+    .room .ghost { justify-self: start; }
+    .warn { margin: 0; color: var(--amber); font-size: .92rem; font-weight: 650; }
+    .hint { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+    .link-list { display: grid; gap: 8px; }
+    .link-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .link-row a { color: var(--action); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .status { min-height: 1.2em; color: var(--green); margin: 0; }
+    .field { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .login { width: min(460px, calc(100% - 32px)); margin: 8vh auto; padding: 28px; display: grid; gap: 14px; }
+    .login h2 { font-size: 1.4rem; }
+    .error { color: var(--red); min-height: 1.2em; margin: 0; }
+    .spinner { width: 16px; height: 16px; margin-right: 8px; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; display: inline-block; vertical-align: -2px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .chat-sidebar {
+      position: fixed;
+      /* Below the header, so Record, Stop and Sign out stay reachable with chat open. */
+      top: var(--header-height, 64px);
+      right: 0;
+      bottom: 0;
+      width: min(380px, 100vw);
+      background: white;
+      border-left: 1px solid var(--line);
+      box-shadow: -8px 0 30px #0b1a3526;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px;
+    }
+    .chat-head { display: flex; align-items: center; justify-content: space-between; }
+    .messages { flex: 1; overflow: auto; background: #f7f9fc; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
     .message-line { padding: 3px 0; line-height: 1.35; }
     .message-line time { color: #6a7a92; font-size: .8rem; margin-right: 6px; }
-    .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: #e8edf8; color: #19345d; }
-    .scope.room { background: #def3e6; color: #1d5e36; }
-    .scope.admin { background: #fde9d4; color: #8a4510; }
-    .recording-state { font-weight: 650; margin: 14px 0 0; }
-    .recording-state.live { color: #b3262e; }
-    .header-actions { display: flex; align-items: center; gap: 10px; }
-    .live-menu { position: relative; margin: 0; }
-    .live-menu > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 9px 14px; border-radius: 8px; background: #2a4374; color: white; font-weight: 650; cursor: pointer; white-space: nowrap; }
-    .live-menu > summary::-webkit-details-marker { display: none; }
-    .live-menu > summary::after { content: '▾'; opacity: .8; }
-    .live-menu[open] > summary { background: #34528c; }
-    .live-menu .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #8da0c2; flex: none; }
-    .live-menu.recording .rec-dot { background: #ff4d55; box-shadow: 0 0 0 3px #ff4d5540; }
-    .live-menu-summary { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
-    .live-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(560px, calc(100vw - 40px)); background: white; color: #16233b; border: 1px solid #dce2ec; border-radius: 14px; padding: 18px; box-shadow: 0 12px 40px #0b1a3540; z-index: 50; display: grid; gap: 16px; }
-    .live-panel h3 { font-size: .95rem; margin: 0 0 8px; }
-    .live-panel .recording-state { margin: 0; }
-    .header-actions, .live-menu, .live-menu > summary { min-width: 0; }
-    @media(max-width: 640px) {
-      header { flex-wrap: wrap; gap: 12px; }
-      .header-actions { width: 100%; }
-      .live-menu { flex: 1; }
-      .live-menu-summary { max-width: none; flex: 1; }
-      .live-panel { left: 0; right: auto; width: calc(100vw - 40px); }
+    .scope { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; background: var(--soft); }
+    .scope.everyone { background: var(--soft); color: var(--navy); }
+    .scope.admin { background: #ece8f6; color: #47397a; }
+    .send-row { display: flex; gap: 8px; }
+    .send-row input { flex: 1; min-height: 48px; border: 1px solid #b9c4d6; border-radius: 10px; padding: 8px 12px; }
+    .send-row button { min-height: 48px; border: 0; border-radius: 10px; background: var(--action); color: white; font-weight: 700; padding: 0 16px; }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(12px);
+      opacity: 0;
+      pointer-events: none;
+      background: var(--navy);
+      color: white;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: .9rem;
+      z-index: 50;
+      transition: opacity .18s ease, transform .18s ease;
     }
-    .spinner { width: 16px; height: 16px; margin-right: 8px; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .hidden { display: none !important; }
-    @media(max-width: 900px) { .workspace { grid-template-columns: 1fr; } header { padding: 16px 20px; } }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    body.role-publisher #board,
+    body.role-publisher #recordFailed,
+    body.role-publisher #pinBlock,
+    body.role-publisher #languageEditor,
+    body.role-publisher #sessionArchive { display: none !important; }
+    body.role-owner:not(.speaking) #publisherStage { display: none !important; }
+    @media (max-width: 720px) {
+      header { align-items: stretch; flex-direction: column; gap: 8px; }
+      .header-side { width: 100%; justify-content: flex-start; gap: 4px; }
+      .lamp { flex: 1 1 100%; }
+      .quiet { padding: 0 10px; }
+      .chat-sidebar { width: 100vw; border-left: 0; }
+      .event-name { width: 100%; }
+      main, body.role-publisher main { width: min(100% - 24px, 880px); margin-top: 16px; }
+      .stage { padding: 20px; }
+      .identity, .name { font-size: 1.45rem; }
+      .muted-word { font-size: 2.4rem; }
+      .channel { grid-template-columns: 18px minmax(0, 1fr); }
+      .channel .count { grid-column: 2; }
+      .sticky-go { position: sticky; bottom: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .stage, .meter span, .toast { transition: none; }
+      .spinner { animation: none; }
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>Soundcast Studio</h1>
-    <div class="header-actions">
-      <details id="liveMenu" class="live-menu hidden">
-        <summary><span class="rec-dot" aria-hidden="true"></span><span id="liveMenuSummary" class="live-menu-summary">Not recording</span></summary>
-        <div class="live-panel">
-          <section>
-            <h3>Recording</h3>
-            <p id="recordingState" class="recording-state" role="status">Not recording</p>
-            <div id="ownerRecordingControls" class="row hidden" style="margin-top:12px">
-              <button id="recordBtn">Start recording</button>
-              <div class="field"><label for="eventName">Event name</label><input id="eventName" maxlength="120" placeholder="Name this event any time"></div>
-              <button id="saveEventBtn" class="secondary">Save name</button>
-            </div>
-          </section>
-          <section>
-            <h3>Live channels</h3>
-            <div id="liveStats" class="live-grid" aria-live="polite" style="margin:0">Connecting to live status…</div>
-          </section>
-        </div>
-      </details>
-      <button id="chatToggle" class="chat-toggle hidden" type="button" aria-controls="chatSidebar" aria-expanded="false">Messages<span id="chatBadge" class="badge hidden">0</span></button>
-      <button id="logoutBtn" class="secondary hidden">Sign out</button>
+    <div class="header-side">
+      <div id="lamp" class="lamp hidden"><span class="dot" aria-hidden="true"></span><span id="lampText">Not recording</span></div>
+      <input id="eventName" class="event-name hidden" maxlength="120" aria-label="Event name" placeholder="Name this event">
+      <button id="recordBtn" class="record hidden" type="button">Record</button>
+      <button id="speakBtn" class="quiet hidden" type="button" aria-pressed="false">Speak</button>
+      <button id="chatToggle" class="quiet hidden" type="button" aria-controls="chatSidebar" aria-expanded="false">Messages<span id="chatBadge" class="badge hidden">0</span></button>
+      <button id="roomBtn" class="quiet hidden" type="button" aria-expanded="false">Room</button>
+      <button id="logoutBtn" class="quiet hidden" type="button">Sign out</button>
     </div>
   </header>
-  <main>
-    <form id="loginView" class="card login stack" novalidate>
-      <div><h2>Join the studio</h2><p id="loginHint" class="hint">Use the room code and PIN your organizer gave you. No special link is needed.</p></div>
-      <div class="field"><label for="loginRole">I am joining as</label><select id="loginRole"><option value="room">Room co-host or publisher</option><option value="admin">Owner</option></select></div>
-      <div id="roomLoginFields" class="stack"><div id="loginRoomField" class="field"><label for="loginRoom">Room code</label><input id="loginRoom" autocomplete="off" placeholder="main"></div><div class="field"><label for="loginPin">Room PIN</label><input id="loginPin" type="password" autocomplete="current-password"></div></div>
-      <div id="adminLoginFields" class="field hidden"><label for="loginPassword">Owner password</label><input id="loginPassword" type="password" autocomplete="current-password"></div>
-      <button id="loginBtn" type="submit"><span class="spinner hidden" aria-hidden="true"></span><span id="loginBtnLabel">Enter studio</span></button><div id="loginError" class="error" role="alert"></div>
-    </form>
 
-    <div id="studioView" class="stack hidden">
-      <div class="workspace">
-        <section id="micCard" class="card pane">
-          <h2>Microphone</h2>
-          <div class="row">
-            <div class="field"><label for="broadcastName">Broadcast as</label><input id="broadcastName" maxlength="80" placeholder="Your name" autocomplete="name"></div>
-            <div class="field"><label for="broadcastChannel">Language</label><select id="broadcastChannel"></select></div>
-          </div>
-          <p id="micStatus" class="media-status" role="status" style="margin-top:14px">Choose your name to broadcast.</p>
-          <div class="field"><label for="micDevice">Microphone</label><select id="micDevice"><option value="">Default microphone</option></select></div>
-          <div class="meter" aria-label="Microphone level"><span id="micLevel"></span></div>
-          <div class="media-actions"><button id="startBroadcastBtn">Start broadcast</button><button id="stopBroadcastBtn" class="secondary" disabled>Stop broadcast</button><button id="muteBroadcastBtn" class="secondary" disabled>Mute microphone</button></div>
-          <p class="hint"><span id="micListenerCount">0 listeners</span> on this channel. To change language while live, stop and start again.</p>
-        </section>
-        <section class="card pane">
-          <h2>Listen</h2>
-          <div class="field"><label for="listenChannel">Monitor channel</label><select id="listenChannel"></select></div>
-          <div class="media-actions"><button id="listenBtn">Start listening</button><button id="stopListenBtn" class="secondary" disabled>Stop listening</button></div>
-          <p id="listenStatus" class="media-status" role="status">Choose a channel to monitor.</p>
-          <audio id="monitorAudio" class="audio-player" controls autoplay playsinline></audio>
-          <p class="hint"><span id="monitorTrackCount">0 audio streams</span>. Use headphones when monitoring your own broadcast.</p>
-        </section>
-      </div>
+  <form id="loginView" class="login" novalidate>
+    <div>
+      <h2>Join the studio</h2>
+      <p class="hint">Use the PIN your organizer gave you. No special link is needed.</p>
+    </div>
+    <div class="field">
+      <label for="loginRole">I am joining as</label>
+      <select id="loginRole"><option value="team">Publisher</option><option value="admin">Owner</option></select>
+    </div>
+    <div id="teamLoginFields" class="field"><label for="loginPin">Team PIN</label><input id="loginPin" class="text" type="password" autocomplete="current-password"></div>
+    <div id="adminLoginFields" class="field hidden"><label for="loginPassword">Owner password</label><input id="loginPassword" class="text" type="password" autocomplete="current-password"></div>
+    <button id="loginBtn" class="go" type="submit"><span class="spinner hidden" aria-hidden="true"></span><span id="loginBtnLabel">Enter studio</span></button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
 
-      <section id="roomCard" class="card">
-        <div class="row">
-          <div id="roomField" class="field"><label for="roomSelect">Room</label><select id="roomSelect"></select></div>
-          <div class="field" id="pinField"><label for="roomPin">Room PIN for co-hosts</label><input id="roomPin" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
-          <button id="savePinBtn">Set room PIN</button>
-          <a id="adminToggleBtn" class="button secondary" href="/admin" target="_blank" rel="noopener">Advanced admin</a>
+  <div id="studioView" class="hidden">
+    <main id="main">
+      <section id="publisherStage" class="stage" aria-live="polite">
+        <p id="micStatus" class="kicker">Ready</p>
+        <input id="broadcastName" class="name" maxlength="80" placeholder="Your name" autocomplete="name" aria-label="Your name">
+        <h2 id="identity" class="identity hidden"></h2>
+        <p id="mutedWord" class="muted-word hidden">Muted</p>
+        <p id="listenerLine" class="listeners hidden"><span id="micListenerCount">0 people</span> on this language</p>
+        <div id="setup" class="setup">
+          <label for="broadcastChannel">Language</label>
+          <select id="broadcastChannel"></select>
         </div>
-        <p id="roomHint" class="hint">Everyone with this room PIN can enter a broadcast name and help manage this room. Share it privately.</p>
-        <details><summary>Available languages</summary><p class="hint">Add or remove the languages this room can broadcast and listen to. Separate names with commas or new lines.</p><div class="row"><div class="field"><label for="roomLanguages">Languages</label><textarea id="roomLanguages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div><button id="saveLanguagesBtn">Save languages</button></div></details>
-        <div id="topStatus" class="status" role="status"></div>
+        <p id="blockedCopy" class="blocked-copy hidden">The browser blocked the microphone. Allow it for this site, then try again.</p>
+        <div class="meter-wrap">
+          <div class="meter-label"><span id="meterLabel">Microphone</span></div>
+          <div id="meter" class="meter" aria-hidden="true"><span id="micLevel"></span></div>
+          <p class="mic-line"><span id="micDeviceLabel">Default microphone</span> <button id="micChangeBtn" type="button">Change</button></p>
+          <div id="micDevices" class="mic-devices hidden"><label class="sr-only" for="micDevice">Choose microphone</label><select id="micDevice"></select></div>
+        </div>
+        <button id="startBroadcastBtn" class="go sticky-go" type="button">Go live</button>
+        <!-- Live and muted both keep Stop next to the mute toggle. -->
+        <div id="livePair" class="pair hidden">
+          <button id="muteBroadcastBtn" class="mute" type="button">Mute</button>
+          <button id="unmuteBroadcastBtn" class="unmute hidden" type="button">Unmute</button>
+          <button id="stopBroadcastBtn" class="stop" type="button">Stop</button>
+        </div>
       </section>
 
-    </div>
+      <section id="cue" class="cue">
+        <p id="cueCopy">Hear another language in your headphones.</p>
+        <button id="cueBtn" class="ghost" type="button">Hear</button>
+        <audio id="monitorAudio" class="cue-audio" autoplay playsinline></audio>
+      </section>
 
-    <aside id="chatSidebar" class="chat-sidebar hidden" aria-label="Messages">
-      <div class="chat-sidebar-header"><h2>Messages</h2><button id="chatClose" class="secondary chat-close" type="button">Close</button></div>
-      <div id="chatMessages" class="messages" aria-live="polite"></div>
-      <div class="chat-composer">
-        <div class="field"><label for="chatTarget">To</label><select id="chatTarget"></select></div>
-        <div class="send-row"><input id="chatText" maxlength="1000" placeholder="Type a message…" aria-label="Message"><button id="sendChatBtn">Send</button></div>
-      </div>
-    </aside>
-  </main>
+      <section id="recordFailed" class="failed hidden">
+        <p id="recordFailedText" class="failed-copy">Transcription did not start. The recording has not begun.</p>
+        <button id="recordWithoutBtn" class="go" type="button">Record without transcription</button>
+        <button id="recordRetryBtn" class="ghost" type="button">Try transcription again</button>
+      </section>
+
+      <section id="board" class="board" aria-label="Languages"></section>
+
+      <section id="transcriptCard" class="transcript hidden">
+        <div class="transcript-head">
+          <p id="transcriptStatus" class="kicker">Transcript</p>
+          <span class="row-actions">
+            <select id="transcriptChannel" class="hidden" aria-label="Transcript language"></select>
+            <button id="transcriptRestartBtn" class="restart hidden" type="button">Restart</button>
+            <button id="transcriptStopBtn" class="ghost hidden" type="button">Stop transcription</button>
+          </span>
+        </div>
+        <textarea id="transcriptEditor" class="transcript-editor" aria-label="Transcript" placeholder="Transcript"></textarea>
+      </section>
+
+      <section id="roomPanel" class="room hidden">
+        <div id="pinBlock">
+          <h2>Team PIN</h2>
+          <p class="warn">Saving a new PIN signs everyone else out.</p>
+          <div class="inline">
+            <div class="field" id="pinField"><label class="sr-only" for="teamPin">Team PIN</label><input id="teamPin" class="text" type="text" autocomplete="off" spellcheck="false" placeholder="At least 6 characters"></div>
+            <button id="savePinBtn" class="go" type="button">Save PIN</button>
+          </div>
+          <p id="pinHint" class="hint">Share it privately with the people who will speak.</p>
+        </div>
+        <div>
+          <h2>Languages</h2>
+          <p id="languageList" class="hint"></p>
+          <div id="languageEditor">
+            <p class="warn">Removing a language removes the people broadcasting on it.</p>
+            <div class="field"><label class="sr-only" for="languages">Languages, separated by commas</label><textarea id="languages" rows="3" placeholder="English, Bahasa Malaysia"></textarea></div>
+            <button id="saveLanguagesBtn" class="ghost" type="button">Save languages</button>
+          </div>
+          <div id="listenerLinks">
+            <h2>Listener links</h2>
+            <p class="hint">Each link opens the listener page on that language.</p>
+            <div id="listenerLinkList" class="link-list"></div>
+          </div>
+        </div>
+        <div id="sessionArchive">
+          <h2>Earlier transcripts</h2>
+          <select id="transcriptSession" aria-label="Transcript session"><option value="">No sessions</option></select>
+          <div class="inline">
+            <button id="transcriptPrevBtn" class="ghost" type="button">Newer</button>
+            <button id="transcriptNextBtn" class="ghost" type="button">Older</button>
+          </div>
+        </div>
+        <p id="topStatus" class="status" role="status"></p>
+      </section>
+    </main>
+  </div>
+
+  <aside id="chatSidebar" class="chat-sidebar hidden" aria-label="Messages">
+    <div class="chat-head"><h2>Messages</h2><button id="chatClose" class="ghost" type="button">Close</button></div>
+    <div id="chatMessages" class="messages" aria-live="polite"></div>
+    <div class="field"><label for="chatTarget">To</label><select id="chatTarget"></select></div>
+    <div class="send-row"><input id="chatText" maxlength="1000" placeholder="Type a message…" aria-label="Message"><button id="sendChatBtn" type="button">Send</button></div>
+  </aside>
+  <div id="toast" class="toast" role="status"></div>
+
   <script src="/js/bundles/mediasoup-client.js"></script>
   <script src="/js/signaling.js"></script>
   <script src="/js/studio-media.js"></script>
   <script src="/js/api-client.js"></script>
+  <script src="/js/transcript-sync.js"></script>
   <script>
     const $ = id => document.getElementById(id);
-    const state = { auth: null, rooms: [], publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [] };
+    // The header wraps on narrow screens; the chat sidebar sits just below it.
+    new ResizeObserver(([entry]) => document.documentElement.style.setProperty('--header-height', `${Math.ceil(entry.target.getBoundingClientRect().height)}px`))
+      .observe(document.querySelector('header'));
+    const state = {
+      auth: null, publishers: [], languages: [], activePublisherId: null, ws: null, stats: {}, recording: {}, chat: [],
+      mediaStatus: '', listenStatus: '', cueChannel: null, boardChannel: null, reviewingArchive: false, starting: false, cue: false, blocked: false
+    };
+    let micMuted = false;
+    let silentSince = 0;
+    let preview = { stream: null, context: null, timer: null, generation: 0 };
+    let toastTimer = 0;
+    let recordTimer = 0;
+    let recordElapsed = 0;
+    let recordBusyLabel = null;
+    let stopArmed = false;
+    let eventNameDirty = false;
+
     const publisherMedia = new SoundcastStudioMedia.PublisherMedia({
-      onStatus: message => { $('micStatus').textContent = message; renderMediaButtons(); },
-      onDevices: (devices, selectedId) => {
-        const previous = $('micDevice').value;
-        $('micDevice').replaceChildren(new Option('Default microphone', ''), ...devices.map(device => new Option(device.label || 'Microphone', device.deviceId)));
-        $('micDevice').value = selectedId || previous || '';
-      },
-      onLevel: value => { $('micLevel').style.width = `${value}%`; },
-      onListeners: count => { $('micListenerCount').textContent = `${count} listener${count === 1 ? '' : 's'}`; }
+      onStatus: message => { state.mediaStatus = message; renderStage(); },
+      onDevices: (devices, selectedId) => fillDevices(devices, selectedId),
+      onLevel: setMeter,
+      onListeners: count => {
+        $('micListenerCount').textContent = `${count} ${count === 1 ? 'person' : 'people'}`;
+      }
     });
     const listenerMedia = new SoundcastStudioMedia.ListenerMedia({
       audio: $('monitorAudio'),
-      onStatus: message => { $('listenStatus').textContent = message; renderMediaButtons(); },
-      onTracks: count => { $('monitorTrackCount').textContent = `${count} audio stream${count === 1 ? '' : 's'}`; }
+      onStatus: message => { state.listenStatus = message; renderCue(); },
+      onTracks: () => renderCue()
     });
-    let micMuted = false;
-    function renderMediaButtons() {
-      $('startBroadcastBtn').disabled = publisherMedia.active;
-      $('stopBroadcastBtn').disabled = !publisherMedia.active;
-      $('muteBroadcastBtn').disabled = !publisherMedia.active;
-      $('listenBtn').disabled = listenerMedia.active;
-      $('stopListenBtn').disabled = !listenerMedia.active;
+
+    function toast(message) {
+      if (!message) return;
+      $('toast').textContent = message;
+      $('toast').classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2400);
     }
-    async function api(path, options = {}) { return window.SoundcastApi.request(path, options); }
-    function status(message) { $('topStatus').textContent = message; }
-    function currentRoom() { return $('roomSelect').value; }
+    function status(message) {
+      $('topStatus').textContent = message;
+      if ($('roomPanel').classList.contains('hidden')) toast(message);
+    }
+    function isOwner() { return state.auth?.role === 'admin'; }
     function currentPublisher() { return state.publishers.find(p => p.id === state.activePublisherId); }
-    // The room picker only matters once there is more than one room.
-    function renderRoomField() { $('roomField').classList.toggle('hidden', state.rooms.length < 2); }
+    async function api(path, options = {}) { return window.SoundcastApi.request(path, options); }
+
+    function fillDevices(devices, selectedId) {
+      const previous = $('micDevice').value;
+      $('micDevice').replaceChildren(new Option('Default microphone', ''), ...devices.map(device => new Option(device.label || 'Microphone', device.deviceId)));
+      $('micDevice').value = selectedId || previous || '';
+      const selected = $('micDevice').selectedOptions[0];
+      $('micDeviceLabel').textContent = selected && selected.value ? selected.textContent : 'Default microphone';
+    }
+    function setMeter(value) {
+      if (publisherMedia.active && micMuted) value = 0;
+      const level = Math.max(0, Math.min(100, value || 0));
+      $('micLevel').style.width = `${level}%`;
+      $('meter').classList.toggle('hot', level > 70 && level <= 88);
+      $('meter').classList.toggle('clip', level > 88);
+      const live = publisherMedia.active && !micMuted;
+      if (live && level === 0) {
+        if (!silentSince) silentSince = Date.now();
+        $('meterLabel').textContent = Date.now() - silentSince > 3000 ? 'No sound from the microphone' : 'Microphone';
+      } else {
+        silentSince = 0;
+        $('meterLabel').textContent = 'Microphone';
+      }
+    }
+    function releasePreview() {
+      if (preview.timer) clearInterval(preview.timer);
+      preview.context?.close().catch(() => {});
+      preview.stream?.getTracks().forEach(track => track.stop());
+      preview.stream = null;
+      preview.context = null;
+      preview.timer = null;
+    }
+    function stopPreview() {
+      preview.generation += 1;
+      releasePreview();
+    }
+    async function startPreview() {
+      if (publisherMedia.active) return;
+      const generation = ++preview.generation;
+      releasePreview();
+      const deviceId = $('micDevice').value;
+      const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      if (deviceId) audio.deviceId = { ideal: deviceId };
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio });
+        if (generation !== preview.generation || publisherMedia.active) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        preview.stream = stream;
+        state.blocked = false;
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        fillDevices(devices.filter(device => device.kind === 'audioinput'), stream.getAudioTracks()[0]?.getSettings()?.deviceId);
+        const context = new AudioContext();
+        preview.context = context;
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        context.createMediaStreamSource(stream).connect(analyser);
+        const samples = new Uint8Array(analyser.frequencyBinCount);
+        preview.timer = setInterval(() => {
+          analyser.getByteFrequencyData(samples);
+          const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+          setMeter(Math.min(100, Math.round(average * 1.2)));
+        }, 100);
+      } catch (error) {
+        if (generation !== preview.generation) return;
+        state.blocked = error.name === 'NotAllowedError';
+        state.mediaStatus = state.blocked ? 'The browser blocked the microphone.' : error.message;
+      }
+      renderStage();
+    }
+
     function renderLoginRole() {
       const owner = $('loginRole').value === 'admin';
-      $('roomLoginFields').classList.toggle('hidden', owner);
+      $('teamLoginFields').classList.toggle('hidden', owner);
       $('adminLoginFields').classList.toggle('hidden', !owner);
     }
-    async function showStudio(auth) {
-      state.auth = auth;
-      $('loginView').classList.add('hidden');
-      $('studioView').classList.remove('hidden');
-      $('logoutBtn').classList.remove('hidden');
-      $('liveMenu').classList.remove('hidden');
-      $('chatToggle').classList.remove('hidden');
-      const owner = auth.role === 'admin';
-      $('studioView').classList.toggle('owner', owner);
-      const savedChatOpen = localStorage.getItem('studioChatOpen');
-      setChatOpen(savedChatOpen === null ? window.matchMedia('(min-width: 1100px)').matches : savedChatOpen === 'true');
-      $('pinField').classList.toggle('hidden', !owner);
-      $('savePinBtn').classList.toggle('hidden', !owner);
-      $('adminToggleBtn').classList.toggle('hidden', !owner);
-      $('roomHint').classList.toggle('hidden', !owner);
-      $('ownerRecordingControls').classList.toggle('hidden', !owner);
-      if (owner) {
-        const data = await api('/api/rooms');
-        state.rooms = data.rooms;
-      } else {
-        state.rooms = [{ slug: auth.roomSlug, name: auth.roomSlug }];
-      }
-      $('roomSelect').replaceChildren(...state.rooms.map(room => new Option(room.name, room.slug)));
-      if (owner && state.rooms.some(room => room.slug === 'main')) $('roomSelect').value = 'main';
-      $('roomSelect').disabled = !owner;
-      renderRoomField();
-      connectLive();
-      await loadRoom();
+    function renderLamp() {
+      const recording = state.recording || {};
+      const listeners = Object.values(state.stats).reduce((sum, counts) => sum + (counts.subscribers || 0), 0);
+      const active = Boolean(recording.isRecording);
+      $('lamp').classList.toggle('rec', active);
+      $('lamp').classList.toggle('arming', Boolean(recordBusyLabel));
+      if (recordBusyLabel === 'Starting…') $('lampText').textContent = `Starting transcription · ${recordElapsed}s`;
+      else if (recordBusyLabel) $('lampText').textContent = 'Stopping…';
+      // The owner edits the name in the box beside the lamp; repeating it here only widens the header.
+      else if (active) $('lampText').textContent = `Recording${recording.eventName && !isOwner() ? ` · ${recording.eventName}` : ''} · ${listeners} listening`;
+      else $('lampText').textContent = `Not recording · ${listeners} listening`;
+      $('recordBtn').textContent = stopArmed ? 'Stop?' : recordBusyLabel || (active ? 'Stop' : 'Record');
+      $('recordBtn').classList.toggle('stop', active || stopArmed);
+      $('recordBtn').classList.toggle('arming', Boolean(recordBusyLabel));
+      $('recordBtn').disabled = Boolean(recordBusyLabel);
+      const showName = isOwner() && (active || Boolean(recording.recordingId));
+      $('eventName').classList.toggle('hidden', !showName);
+      if (showName && !eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventName || '';
     }
-    async function loadRoom() {
-      const slug = currentRoom();
-      if (!slug) return;
-      await Promise.all([publisherMedia.stop(), listenerMedia.stop()]);
-      state.activePublisherId = null;
-      $('micStatus').textContent = 'Choose your name to broadcast.';
-      $('listenStatus').textContent = 'Choose a channel to monitor.';
-      renderMediaButtons();
-      const [data, languageData] = await Promise.all([api(`/api/rooms/${encodeURIComponent(slug)}/publishers`), api(`/api/rooms/${encodeURIComponent(slug)}/languages`)]);
-      state.publishers = data.publishers;
-      state.languages = languageData.languages;
-      $('roomLanguages').value = state.languages.join(', ');
-      if (state.auth?.role === 'admin') loadRoomPin(slug);
-      refreshTeamControls();
-      eventNameDirty = false;
-      requestChatHistory();
-      status(`${state.publishers.length} publisher${state.publishers.length === 1 ? '' : 's'} in ${slug}`);
-      renderLive();
-      renderRecording();
+    function renderStage() {
+      const live = publisherMedia.active;
+      const stage = $('publisherStage');
+      stage.classList.toggle('live', live && !micMuted);
+      stage.classList.toggle('muted', live && micMuted);
+      stage.classList.toggle('blocked', !live && state.blocked);
+      $('identity').classList.toggle('hidden', !live);
+      $('identity').textContent = $('broadcastChannel').value || 'On air';
+      $('broadcastName').classList.toggle('hidden', live);
+      $('mutedWord').classList.toggle('hidden', !(live && micMuted));
+      $('listenerLine').classList.toggle('hidden', !live);
+      $('setup').classList.toggle('hidden', live);
+      $('blockedCopy').classList.toggle('hidden', live || !state.blocked);
+      $('startBroadcastBtn').classList.toggle('hidden', live);
+      $('startBroadcastBtn').disabled = state.starting;
+      $('startBroadcastBtn').textContent = state.starting ? 'Connecting…' : state.blocked ? 'Try again' : 'Go live';
+      $('livePair').classList.toggle('hidden', !live);
+      $('muteBroadcastBtn').classList.toggle('hidden', !live || micMuted);
+      $('unmuteBroadcastBtn').classList.toggle('hidden', !live || !micMuted);
+      // The big "Muted" word says it; the kicker keeps saying you are still on air.
+      if (live) $('micStatus').textContent = 'On air';
+      else $('micStatus').textContent = state.mediaStatus || 'Ready';
+      $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
+    }
+    function cueTarget() {
+      if (isOwner() && state.boardChannel && state.languages.includes(state.boardChannel)) return state.boardChannel;
+      const mine = $('broadcastChannel').value;
+      return state.languages.find(name => name !== mine) || '';
+    }
+    function renderCue() {
+      const target = cueTarget();
+      const show = Boolean(target);
+      $('cue').classList.toggle('hidden', !show);
+      $('cue').classList.toggle('on', state.cue);
+      $('cueBtn').textContent = state.cue ? 'Stop hearing' : `Hear ${target || ''}`.trim();
+      $('cueCopy').textContent = state.cue
+        ? `${state.cueChannel || target} in your headphones. Use headphones so the room does not hear it.`
+        : (state.listenStatus && !listenerMedia.active ? state.listenStatus : 'Hear another language in your headphones.');
+    }
+    function renderBoard() {
+      const board = $('board');
+      if (!isOwner()) { board.replaceChildren(); return; }
+      const names = [...new Set([...state.languages, ...Object.keys(state.stats)])];
+      if (!names.length) {
+        board.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'Add a language in Room to open the first channel.';
+        board.append(empty);
+        return;
+      }
+      board.replaceChildren(...names.map(name => {
+        const counts = state.stats[name] || { publishers: 0, subscribers: 0 };
+        const gap = counts.publishers === 0 && counts.subscribers > 0;
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'channel' + (gap ? ' gap' : counts.publishers > 0 ? ' live-row' : '') + (state.boardChannel === name ? ' selected' : '');
+        const mark = document.createElement('span');
+        mark.className = 'mark';
+        mark.setAttribute('aria-hidden', 'true');
+        const who = document.createElement('strong');
+        who.textContent = name;
+        const count = document.createElement('span');
+        count.className = 'count';
+        if (gap) {
+          count.textContent = `${counts.subscribers} listening, nobody speaking`;
+          count.style.fontWeight = '700';
+          count.style.color = 'var(--ink)';
+        }
+        else if (counts.publishers > 0) count.textContent = `${counts.publishers} live · ${counts.subscribers} listening`;
+        else count.textContent = 'Quiet';
+        row.append(mark, who, count);
+        row.addEventListener('click', () => selectBoardChannel(name));
+        return row;
+      }));
+    }
+    function transcriptVisible() {
+      if (!state.auth) return false;
+      if (!isOwner()) return publisherMedia.active && Boolean(state.recording.transcriptionActive);
+      return Boolean(state.boardChannel) || state.reviewingArchive;
+    }
+    function renderTranscriptChrome() {
+      $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
+      const channel = transcripts.channelName;
+      const restarting = Boolean(channel && transcripts.restarting.has(channel));
+      $('transcriptRestartBtn').classList.toggle('hidden', !isOwner() || !channel || (!canRestartChannels() && !restarting));
+      $('transcriptRestartBtn').disabled = restarting;
+      $('transcriptRestartBtn').textContent = restarting ? 'Restarting…' : 'Restart';
+      $('transcriptStopBtn').classList.toggle('hidden', !isOwner() || transcripts.selected?.status !== 'active');
+      // An earlier session can hold languages the board no longer lists; this is the only way to reach them.
+      const picker = $('transcriptChannel');
+      const showPicker = isOwner() && state.reviewingArchive && Boolean(transcripts.selected) && transcripts.channels.length > 1;
+      picker.classList.toggle('hidden', !showPicker);
+      if (showPicker) {
+        picker.replaceChildren(...transcripts.channels.map(name => new Option(name, name)));
+        picker.value = channel || '';
+      }
+    }
+    function listenerUrl(name) {
+      const url = new URL('/', location.origin);
+      url.searchParams.set('channel', name);
+      return url.toString();
+    }
+    function renderListenerLinks() {
+      const list = $('listenerLinkList');
+      if (!state.languages.length) {
+        list.textContent = 'Add a language to get a listener link.';
+        return;
+      }
+      list.replaceChildren(...state.languages.map(name => {
+        const row = document.createElement('div');
+        row.className = 'link-row';
+        const link = document.createElement('a');
+        link.href = listenerUrl(name);
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = name;
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'ghost';
+        copy.textContent = 'Copy';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(link.href);
+            toast('Copied ' + name);
+          } catch (error) {
+            toast('Could not copy the link');
+          }
+        });
+        row.append(link, copy);
+        return row;
+      }));
     }
     function refreshTeamControls() {
-      const selectedChatTarget = $('chatTarget').value || 'room';
-      const selectedListenChannel = $('listenChannel').value;
-      const targets = [new Option('Everyone in room', 'room')];
-      if (state.auth?.role !== 'admin') targets.push(new Option('Admin only', 'admin'));
-      if (state.publishers.length) {
-        const group = document.createElement('optgroup');
-        group.label = 'One publisher';
-        group.append(...state.publishers.map(p => new Option(p.name, `publisher:${p.id}`)));
-        targets.push(group);
-      }
+      const selectedChatTarget = $('chatTarget').value || 'everyone';
+      const targets = [new Option('Everyone', 'everyone')];
+      if (!isOwner()) targets.push(new Option('Owner only', 'admin'));
       $('chatTarget').replaceChildren(...targets);
-      $('chatTarget').value = selectedChatTarget;
-      if (!$('chatTarget').value) $('chatTarget').value = 'room';
-      const channels = state.languages;
+      $('chatTarget').value = targets.some(option => option.value === selectedChatTarget) ? selectedChatTarget : 'everyone';
       const selectedBroadcastChannel = $('broadcastChannel').value;
-      $('broadcastChannel').replaceChildren(new Option('Choose language', ''), ...channels.map(name => new Option(name, name)));
-      if (channels.includes(selectedBroadcastChannel)) $('broadcastChannel').value = selectedBroadcastChannel;
-      $('listenChannel').replaceChildren(new Option('Choose channel', ''), ...channels.map(name => new Option(name, name)));
-      if (channels.includes(selectedListenChannel)) $('listenChannel').value = selectedListenChannel;
+      $('broadcastChannel').replaceChildren(new Option('Choose language', ''), ...state.languages.map(name => new Option(name, name)));
+      if (state.languages.includes(selectedBroadcastChannel)) $('broadcastChannel').value = selectedBroadcastChannel;
+      else if (state.languages.length === 1) $('broadcastChannel').value = state.languages[0];
+      $('languageList').textContent = state.languages.length ? state.languages.join(', ') : 'No languages yet.';
+      renderListenerLinks();
+      renderCue();
+      renderBoard();
     }
-    function renderLive() {
-      const roomStats = state.stats[currentRoom()] || {};
-      const names = [...new Set([...state.languages, ...Object.keys(roomStats)])];
-      $('liveStats').replaceChildren(...names.map(name => {
-        const item = document.createElement('div'); item.className = 'live-pill';
-        const counts = roomStats[name] || { publishers: 0, subscribers: 0 };
-        item.textContent = `${name}: ${counts.publishers} live publisher${counts.publishers === 1 ? '' : 's'}, ${counts.subscribers} listener${counts.subscribers === 1 ? '' : 's'}`;
-        return item;
-      }));
-      if (!names.length) $('liveStats').textContent = 'Add a language to create the first channel.';
-      renderLiveMenuSummary();
-    }
-    // Header button: recording state, event name and total listeners at a glance.
-    function renderLiveMenuSummary() {
-      const recording = state.recording[currentRoom()] || {};
-      const listeners = Object.values(state.stats[currentRoom()] || {}).reduce((sum, counts) => sum + (counts.subscribers || 0), 0);
-      const parts = [recording.isRecording ? `Recording${recording.eventName ? ` · ${recording.eventName}` : ''}` : 'Not recording', `${listeners} listener${listeners === 1 ? '' : 's'}`];
-      $('liveMenuSummary').textContent = parts.join(' · ');
-      $('liveMenu').classList.toggle('recording', Boolean(recording.isRecording));
-    }
-    let eventNameDirty = false;
-    function renderRecording() {
-      const recording = state.recording[currentRoom()] || {};
-      const active = Boolean(recording.isRecording);
-      $('recordBtn').textContent = active ? 'Stop recording' : 'Start recording';
-      $('recordBtn').classList.toggle('secondary', active);
-      const name = recording.eventName || '';
-      $('recordingState').classList.toggle('live', active);
-      $('recordingState').textContent = active
-        ? `● Recording${name ? ` · ${name}` : ''}`
-        : (recording.eventId ? `Not recording · last event: ${name}` : 'Not recording');
-      if (!eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventId ? name : '';
-      renderLiveMenuSummary();
-    }
+    function renderLive() { renderLamp(); renderBoard(); }
+
     function chatLabel(message) {
-      if (message.scope === 'room') return ['room', 'Everyone', `${message.senderName}: `];
-      if (message.scope === 'admin') return ['admin', 'Admin only', `${message.senderName}: `];
-      return message.sender === 'admin'
-        ? ['', `To ${message.publisherName || 'publisher'}`, 'Team: ']
-        : ['', `From ${message.publisherName || 'publisher'}`, ''];
+      return message.scope === 'everyone' ? ['everyone', 'Everyone'] : ['admin', 'Owner only'];
     }
     function renderChat() {
-      const nearBottom = $('chatMessages').scrollHeight - $('chatMessages').scrollTop - $('chatMessages').clientHeight < 40;
-      if (!state.chat.length) { $('chatMessages').textContent = 'No messages yet.'; return; }
-      $('chatMessages').replaceChildren(...state.chat.map(message => {
-        const [scopeClass, scopeText, prefix] = chatLabel(message);
-        const line = document.createElement('div'); line.className = 'message-line';
+      const box = $('chatMessages');
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      if (!state.chat.length) { box.textContent = 'No messages yet.'; return; }
+      box.replaceChildren(...state.chat.map(message => {
+        const [scopeClass, scopeText] = chatLabel(message);
+        const line = document.createElement('div');
+        line.className = 'message-line';
         const time = document.createElement('time');
         time.textContent = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const scope = document.createElement('span'); scope.className = `scope ${scopeClass}`; scope.textContent = scopeText;
-        const sender = document.createElement('strong'); sender.textContent = prefix;
+        const scope = document.createElement('span');
+        scope.className = `scope ${scopeClass}`;
+        scope.textContent = scopeText;
+        const sender = document.createElement('strong');
+        sender.textContent = `${message.senderName}: `;
         line.append(time, scope, sender, document.createTextNode(message.text));
         return line;
       }));
-      if (nearBottom) $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+      if (nearBottom) box.scrollTop = box.scrollHeight;
     }
     function addChat(messages) {
       const known = new Set(state.chat.map(message => message.id));
-      for (const message of messages) if (!known.has(message.id)) { state.chat.push(message); known.add(message.id); }
+      for (const message of messages) if (!known.has(message.id)) state.chat.push(message);
       state.chat.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
       renderChat();
     }
@@ -347,53 +763,407 @@
     function setChatOpen(open) {
       chatOpen = open;
       $('chatSidebar').classList.toggle('hidden', !open);
-      document.body.classList.toggle('chat-open', open);
       $('chatToggle').setAttribute('aria-expanded', String(open));
       localStorage.setItem('studioChatOpen', String(open));
       if (open) {
-        unreadChat = 0; renderChatBadge();
+        unreadChat = 0;
+        renderChatBadge();
         $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
       }
     }
-    function requestChatHistory() {
-      state.chat = []; renderChat();
-      if (state.ws?.readyState === WebSocket.OPEN && currentRoom()) state.ws.send(JSON.stringify({ type: 'room-chat-history-request', data: { roomSlug: currentRoom() } }));
+    function setSpeaking(on) {
+      document.body.classList.toggle('speaking', on);
+      $('speakBtn').setAttribute('aria-pressed', String(on));
+    }
+    function setRoomOpen(open) {
+      $('roomPanel').classList.toggle('hidden', !open);
+      $('roomBtn').setAttribute('aria-expanded', String(open));
     }
     function connectLive() {
       if (state.ws) state.ws.close();
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${location.host}/ws/admin`);
+      const ws = new WebSocket(`${protocol}//${location.host}/ws/studio`);
       state.ws = ws;
-      ws.onopen = requestChatHistory;
+      ws.onopen = () => { state.chat = []; renderChat(); ws.send(JSON.stringify({ type: 'chat-history-request' })); };
       ws.onmessage = event => {
         const message = JSON.parse(event.data);
         if (message.type === 'channel-stats') { state.stats = message.stats || {}; renderLive(); }
         if (message.type === 'channel-update') {
-          if (!state.stats[message.roomSlug]) state.stats[message.roomSlug] = {};
-          state.stats[message.roomSlug][message.channelName] = { publishers: message.publishers, subscribers: message.subscribers };
+          state.stats[message.channelName] = { publishers: message.publishers, subscribers: message.subscribers };
           renderLive();
         }
-        if (message.type === 'recording-stats') { state.recording = message.stats || {}; renderRecording(); }
-        if (message.type === 'recording-status') { state.recording[message.roomSlug] = message; renderRecording(); }
-        if (message.type === 'room-chat-history' && message.data.roomSlug === currentRoom()) {
-          state.chat = []; addChat([...(message.data.messages || []), ...(message.data.publisherMessages || [])]);
+        if (message.type === 'recording-status') {
+          const previousSessionId = state.recording.transcriptionSessionId;
+          const { type, ...recording } = message;
+          state.recording = recording;
+          renderLamp();
+          renderTranscriptChrome();
+          if (recording.transcriptionSessionId !== previousSessionId) onTranscriptionSessionChanged();
+          else { renameTranscriptSession(recording.transcriptionSessionId, recording.eventName); renderTranscriptChrome(); }
         }
-        if ((message.type === 'room-chat-message' || message.type === 'publisher-chat-message') && message.data.roomSlug === currentRoom()) {
+        if (message.type === 'chat-history') { state.chat = []; addChat(message.data.messages || []); }
+        if (message.type === 'chat-message') {
           addChat([message.data]);
-          if (!chatOpen) { unreadChat++; renderChatBadge(); }
+          if (!chatOpen) { unreadChat += 1; renderChatBadge(); }
         }
       };
-      ws.onclose = () => { if (state.auth && state.ws === ws) setTimeout(connectLive, 3000); };
+      ws.onclose = event => {
+        if (!state.auth || state.ws !== ws) return;
+        if (event.code === 1008) signedOut();
+        else setTimeout(connectLive, 3000);
+      };
     }
-    $('loginRole').addEventListener('change', renderLoginRole);
-    document.addEventListener('click', event => { if ($('liveMenu').open && !$('liveMenu').contains(event.target)) $('liveMenu').open = false; });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') $('liveMenu').open = false; });
+    async function signedOut() {
+      const team = !isOwner();
+      state.auth = null;
+      stopPreview();
+      await Promise.all([publisherMedia.stop(), listenerMedia.stop()]).catch(() => {});
+      sessionStorage.setItem('studioSignedOut', team
+        ? 'You were signed out because the team PIN changed. Ask the owner for the new PIN.'
+        : 'Your session ended. Sign in again.');
+      location.reload();
+    }
+    async function showStudio(auth) {
+      state.auth = auth;
+      document.body.classList.toggle('role-owner', isOwner());
+      document.body.classList.toggle('role-publisher', !isOwner());
+      $('loginView').classList.add('hidden');
+      $('studioView').classList.remove('hidden');
+      for (const id of ['logoutBtn', 'lamp', 'chatToggle', 'roomBtn']) $(id).classList.remove('hidden');
+      $('recordBtn').classList.toggle('hidden', !isOwner());
+      $('speakBtn').classList.toggle('hidden', !isOwner());
+      setChatOpen(localStorage.getItem('studioChatOpen') === 'true');
+      connectLive();
+      const savedName = localStorage.getItem('studioBroadcastName');
+      if (savedName && !$('broadcastName').value) $('broadcastName').value = savedName;
+      const [data, languageData] = await Promise.all([api('/api/publishers'), api('/api/languages')]);
+      state.publishers = data.publishers;
+      state.activePublisherId = Number(localStorage.getItem('studioPublisherId')) || null;
+      if (!currentPublisher()) state.activePublisherId = null;
+      state.languages = languageData.languages;
+      $('languages').value = state.languages.join(', ');
+      if (isOwner()) loadTeamPin();
+      else startPreview();
+      refreshTeamControls();
+      renderLamp();
+      renderStage();
+      loadTranscripts();
+    }
     function setLoginBusy(busy) {
       $('loginBtn').disabled = busy;
       $('loginBtn').querySelector('.spinner').classList.toggle('hidden', !busy);
       $('loginBtnLabel').textContent = busy ? 'Signing in…' : 'Enter studio';
       $('loginView').setAttribute('aria-busy', String(busy));
     }
+    function sendChat() {
+      const text = $('chatText').value.trim();
+      if (!text) return;
+      if (state.ws?.readyState !== WebSocket.OPEN) return toast('Message connection is not ready yet');
+      state.ws.send(JSON.stringify({ type: 'chat-send', data: { scope: $('chatTarget').value, text, senderName: $('broadcastName').value.trim() || 'Studio' } }));
+      $('chatText').value = '';
+    }
+    function startRecordTimer() {
+      recordElapsed = 0;
+      clearInterval(recordTimer);
+      recordTimer = setInterval(() => {
+        recordElapsed += 1;
+        renderLamp();
+        if (recordElapsed === 8) toast('The first start can take up to a minute.');
+      }, 1000);
+    }
+    function stopRecordTimer() {
+      clearInterval(recordTimer);
+      recordTimer = 0;
+      recordBusyLabel = null;
+    }
+    async function startRecording(transcribe) {
+      $('recordFailed').classList.add('hidden');
+      $('recordBtn').disabled = true;
+      recordBusyLabel = 'Starting…';
+      startRecordTimer();
+      renderLamp();
+      try {
+        const result = await api('/api/recordings/start', { method: 'POST', body: JSON.stringify({ enable_transcription: transcribe }) });
+        state.recording = { ...state.recording, ...result, isRecording: true };
+        // The name box appears as soon as the server reports the recording, which can be
+        // before this request returns. Keep and save anything typed in that window.
+        if (eventNameDirty && $('eventName').value.trim()) await saveEventName();
+        else eventNameDirty = false;
+      } catch (error) {
+        if (transcribe) {
+          $('recordFailedText').textContent = `${error.message} Transcription did not start. The recording has not begun.`;
+          $('recordFailed').classList.remove('hidden');
+        } else toast(error.message);
+      } finally {
+        stopRecordTimer();
+        $('recordBtn').disabled = false;
+        renderLamp();
+      }
+    }
+    async function stopRecording() {
+      recordBusyLabel = 'Stopping…';
+      $('recordBtn').disabled = true;
+      renderLamp();
+      try {
+        await api('/api/recordings/stop', { method: 'POST', body: JSON.stringify({}) });
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        stopRecordTimer();
+        $('recordBtn').disabled = false;
+        renderLamp();
+      }
+    }
+    async function saveEventName() {
+      const recordingId = state.recording.recordingId;
+      const name = $('eventName').value.trim();
+      if (!name || !recordingId) return;
+      try {
+        const saved = await api(`/api/recordings/${recordingId}`, { method: 'PUT', body: JSON.stringify({ event_name: name }) });
+        eventNameDirty = false;
+        state.recording = { ...state.recording, eventName: saved.eventName };
+        renderLamp();
+      } catch (error) { toast(error.message); }
+    }
+    async function loadTeamPin() {
+      try {
+        const access = await api('/api/access');
+        $('teamPin').value = access.pin || '';
+        $('teamPin').placeholder = access.pin ? 'At least 6 characters'
+          : access.pinSet ? 'Set before PINs were viewable. Save it again to show it.' : 'No PIN yet. At least 6 characters';
+      } catch (error) { status(error.message); }
+    }
+    async function startBroadcast() {
+      const name = $('broadcastName').value.trim();
+      const channel_name = $('broadcastChannel').value;
+      if (!name) { $('broadcastName').focus(); state.mediaStatus = 'Enter your name'; renderStage(); return; }
+      if (!channel_name) { state.mediaStatus = 'Choose a language'; renderStage(); return; }
+      state.starting = true;
+      state.blocked = false;
+      renderStage();
+      stopPreview();
+      try {
+        // Reuse only the identity this browser used before. Matching by name would let a second person
+        // with the same name and language take over a live broadcast: the server replaces that publisher's audio.
+        let pub = currentPublisher();
+        if (!pub) {
+          pub = await api('/api/publishers', { method: 'POST', body: JSON.stringify({ name, channel_name }) });
+          state.publishers.push(pub);
+          state.activePublisherId = pub.id;
+        } else if (pub.name !== name || pub.channel_name !== channel_name) {
+          pub = await api(`/api/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
+          Object.assign(currentPublisher(), pub);
+        }
+        localStorage.setItem('studioBroadcastName', name);
+        localStorage.setItem('studioPublisherId', String(pub.id));
+        await publisherMedia.start({ publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
+        micMuted = false;
+        silentSince = 0;
+        if (state.recording.transcriptionSessionId || transcripts.selected) await openTranscriptChannel(channel_name);
+      } catch (error) {
+        state.blocked = error.name === 'NotAllowedError';
+        state.mediaStatus = state.blocked ? 'The browser blocked the microphone.' : error.message;
+        startPreview();
+      } finally {
+        state.starting = false;
+        renderStage();
+        renderCue();
+        renderTranscriptChrome();
+      }
+    }
+    async function stopBroadcast() {
+      await publisherMedia.stop();
+      micMuted = false;
+      state.mediaStatus = 'Ready';
+      renderStage();
+      startPreview();
+    }
+
+    const transcripts = { sessions: [], limit: 20, offset: 0, total: 0, selected: null, followActive: true, channels: [], binding: null, channelName: null, restarting: new Set() };
+    function transcriptStatus(message) { $('transcriptStatus').textContent = message; }
+    function sessionLabel(session) {
+      const started = session.startedAt ? new Date(session.startedAt).toLocaleString() : 'n/a';
+      return `${session.eventName || 'Untitled'} · ${started} · ${session.status}`;
+    }
+    function sessionPrefix() {
+      const session = transcripts.selected;
+      return session ? `${session.eventName || 'Untitled'} (${session.status})` : 'Transcript';
+    }
+    function renameTranscriptSession(sessionId, eventName) {
+      if (!sessionId || !eventName) return;
+      const listed = transcripts.sessions.find(entry => entry.id === sessionId);
+      const selected = transcripts.selected?.id === sessionId ? transcripts.selected : null;
+      if (!listed && !selected) return;
+      const oldPrefix = selected ? sessionPrefix() : null;
+      if (listed) listed.eventName = eventName;
+      if (selected) selected.eventName = eventName;
+      renderTranscriptSessions();
+      const current = $('transcriptStatus').textContent;
+      if (oldPrefix && current.startsWith(oldPrefix)) transcriptStatus(sessionPrefix() + current.slice(oldPrefix.length));
+    }
+    function closeTranscriptBinding() {
+      transcripts.openToken = null;
+      try { transcripts.binding?.destroy(); } catch (error) { console.warn('Failed to close transcript', error); }
+      transcripts.binding = null;
+    }
+    function clearTranscriptView(message) {
+      closeTranscriptBinding();
+      transcripts.channels = [];
+      transcripts.channelName = null;
+      $('transcriptEditor').value = '';
+      renderTranscriptChrome();
+      transcriptStatus(message);
+    }
+    function renderTranscriptSessions() {
+      const select = $('transcriptSession');
+      if (!transcripts.sessions.length) select.replaceChildren(new Option('No sessions', ''));
+      else select.replaceChildren(...transcripts.sessions.map(session => new Option(sessionLabel(session), String(session.id))));
+      select.value = transcripts.selected ? String(transcripts.selected.id) : '';
+      $('transcriptPrevBtn').disabled = transcripts.offset <= 0;
+      $('transcriptNextBtn').disabled = transcripts.offset + transcripts.limit >= transcripts.total;
+    }
+    function canRestartChannels() {
+      const selected = transcripts.selected;
+      return Boolean(isOwner() && selected?.status === 'active' && state.recording.transcriptionActive && state.recording.transcriptionSessionId === selected.id);
+    }
+    function preferredChannel() {
+      if (!isOwner() && publisherMedia.active) return $('broadcastChannel').value || null;
+      if (isOwner() && state.boardChannel) return state.boardChannel;
+      return null;
+    }
+    async function loadTranscripts() {
+      try {
+        const data = await api(`/api/transcriptions/sessions?limit=${transcripts.limit}&offset=${transcripts.offset}`);
+        transcripts.sessions = data.sessions || [];
+        transcripts.total = data.pagination?.total || 0;
+        if (!transcripts.sessions.length) {
+          transcripts.selected = null;
+          renderTranscriptSessions();
+          return clearTranscriptView('No transcript yet.');
+        }
+        const activeId = state.recording.transcriptionSessionId || null;
+        const activeVisible = transcripts.sessions.some(session => session.id === activeId);
+        let selectedId = transcripts.selected?.id;
+        if (transcripts.followActive && activeVisible) selectedId = activeId;
+        if (!transcripts.sessions.some(session => session.id === selectedId)) selectedId = activeVisible ? activeId : transcripts.sessions[0].id;
+        await loadTranscriptSession(selectedId);
+      } catch (error) {
+        renderTranscriptSessions();
+        clearTranscriptView(error.message);
+      }
+    }
+    async function loadTranscriptSession(sessionId) {
+      try {
+        const payload = await api(`/api/transcriptions/sessions/${sessionId}`);
+        transcripts.selected = {
+          id: payload.transcriptionSessionId,
+          eventName: payload.eventName,
+          status: payload.status,
+          startedAt: payload.startedAt
+        };
+        if (payload.status === 'active' && state.recording.transcriptionSessionId === payload.transcriptionSessionId) transcripts.followActive = true;
+        renderTranscriptSessions();
+        const channels = [...new Set([...(payload.docs || []).map(doc => doc.channelName).filter(Boolean), ...state.languages])];
+        transcripts.channels = channels;
+        const preferred = preferredChannel();
+        const channel = channels.includes(preferred) ? preferred : (state.reviewingArchive ? channels[0] : null);
+        if (!channel) {
+          transcriptStatus(sessionPrefix());
+          renderTranscriptChrome();
+          return;
+        }
+        await openTranscriptChannel(channel);
+      } catch (error) {
+        clearTranscriptView(error.message);
+      }
+    }
+    async function waitForTranscriptLib(timeoutMs = 10000) {
+      const start = Date.now();
+      while (!window.SoundcastTranscript) {
+        if (Date.now() - start > timeoutMs) throw new Error('Transcript library failed to load');
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    async function openTranscriptChannel(channelName) {
+      const session = transcripts.selected;
+      if (!session || !channelName) {
+        transcripts.channelName = channelName || null;
+        transcriptStatus(channelName ? `${channelName} · no transcript yet` : 'No transcript yet.');
+        renderTranscriptChrome();
+        return;
+      }
+      closeTranscriptBinding();
+      transcripts.channelName = channelName;
+      renderTranscriptChrome();
+      const editor = $('transcriptEditor');
+      editor.value = '';
+      editor.placeholder = `Connecting to ${channelName}…`;
+      try {
+        await waitForTranscriptLib();
+        const sessionId = session.status === 'active' ? null : session.id;
+        const token = transcripts.openToken = {};
+        const binding = await window.SoundcastTranscript.createBinding({
+          channelName,
+          sessionId,
+          textarea: editor,
+          onStatus: (linkState, message) => {
+            if (transcripts.openToken !== token) return;
+            if (linkState === 'connected') transcriptStatus(`${sessionPrefix()} · ${channelName}`);
+            else if (linkState === 'disconnected') transcriptStatus(`${sessionPrefix()} · ${channelName} · disconnected`);
+            else if (linkState === 'error') transcriptStatus(message || `${sessionPrefix()} · ${channelName} · error`);
+          }
+        });
+        if (transcripts.openToken !== token) { binding.destroy(); return; }
+        transcripts.binding = binding;
+        editor.placeholder = 'Transcript';
+      } catch (error) {
+        transcriptStatus(`Failed to open ${channelName}: ${error.message}`);
+      }
+      renderTranscriptChrome();
+    }
+    function onTranscriptionSessionChanged() {
+      if (!state.auth) return;
+      if (state.recording.transcriptionSessionId && (transcripts.followActive || !transcripts.selected)) {
+        transcripts.followActive = true;
+        transcripts.offset = 0;
+      }
+      loadTranscripts();
+    }
+    async function selectBoardChannel(name) {
+      state.boardChannel = name;
+      state.reviewingArchive = false;
+      renderBoard();
+      // Already monitoring: follow the owner to the channel they picked, so the cue tells the truth.
+      if (listenerMedia.active && state.cueChannel !== name) await hearChannel(name);
+      renderCue();
+      // Coming back from an earlier session: the board is live, so show the live transcript.
+      const activeId = state.recording.transcriptionSessionId;
+      if (activeId && transcripts.selected?.id !== activeId) {
+        transcripts.followActive = true;
+        transcripts.offset = 0;
+        await loadTranscripts();
+      } else if (!transcripts.selected) await loadTranscripts();
+      if (transcripts.selected) await openTranscriptChannel(name);
+      renderTranscriptChrome();
+    }
+    async function restartTranscriptChannel(channelName) {
+      if (!canRestartChannels() || transcripts.restarting.has(channelName)) return;
+      transcripts.restarting.add(channelName);
+      renderTranscriptChrome();
+      transcriptStatus(`Restarting transcription for ${channelName}…`);
+      try {
+        const payload = await api(`/api/transcriptions/channels/${encodeURIComponent(channelName)}/restart`, { method: 'POST', body: '{}' });
+        toast(payload.message || `Restarted transcription for ${channelName}`);
+        await loadTranscriptSession(transcripts.selected.id);
+      } catch (error) {
+        transcriptStatus(error.message || 'Failed to restart transcription');
+      } finally {
+        transcripts.restarting.delete(channelName);
+        renderTranscriptChrome();
+      }
+    }
+
+    $('loginRole').addEventListener('change', renderLoginRole);
     $('loginView').addEventListener('submit', async event => {
       event.preventDefault();
       if ($('loginBtn').disabled) return;
@@ -401,139 +1171,154 @@
       setLoginBusy(true);
       try {
         const owner = $('loginRole').value === 'admin';
-        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'room', pin: $('loginPin').value };
-        if (!owner && $('loginRoom').value.trim()) body.room_slug = $('loginRoom').value.trim();
-        const auth = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
-        await showStudio(auth);
+        const body = owner ? { role: 'admin', password: $('loginPassword').value } : { role: 'team', pin: $('loginPin').value };
+        await showStudio(await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }));
       } catch (error) { $('loginError').textContent = error.message; }
       setLoginBusy(false);
     });
-    $('logoutBtn').addEventListener('click', async () => { await Promise.all([publisherMedia.stop(), listenerMedia.stop()]); await api('/api/auth/logout', { method: 'POST', body: '{}' }); location.reload(); });
-    $('roomSelect').addEventListener('change', loadRoom);
-    function sendChat() {
-      const target = $('chatTarget').value, text = $('chatText').value.trim();
-      if (!text) return;
-      if (state.ws?.readyState !== WebSocket.OPEN) return status('Message connection is not ready yet');
-      if (target.startsWith('publisher:')) {
-        state.ws.send(JSON.stringify({ type: 'admin-chat-send', data: { roomSlug: currentRoom(), publisherId: Number(target.split(':')[1]), text } }));
-      } else {
-        state.ws.send(JSON.stringify({ type: 'room-chat-send', data: { roomSlug: currentRoom(), scope: target, text, senderName: $('broadcastName').value.trim() } }));
-      }
-      $('chatText').value = '';
-    }
-    $('sendChatBtn').addEventListener('click', sendChat);
+    $('logoutBtn').addEventListener('click', async () => {
+      stopPreview();
+      await Promise.all([publisherMedia.stop(), listenerMedia.stop()]);
+      await api('/api/auth/logout', { method: 'POST', body: '{}' });
+      location.reload();
+    });
     $('chatToggle').addEventListener('click', () => { setChatOpen(!chatOpen); if (chatOpen) $('chatText').focus(); });
     $('chatClose').addEventListener('click', () => setChatOpen(false));
+    $('sendChatBtn').addEventListener('click', sendChat);
     $('chatText').addEventListener('keydown', event => { if (event.key === 'Enter') sendChat(); });
-    $('eventName').addEventListener('input', () => { eventNameDirty = true; });
-    $('recordBtn').addEventListener('click', async () => {
-      const slug = currentRoom(), active = Boolean(state.recording[slug]?.isRecording);
-      $('recordBtn').disabled = true;
-      try {
-        if (!active) {
-          // Recording starts immediately; a name typed beforehand is used, otherwise the event gets a dated name to edit later.
-          const body = { enable_transcription: false };
-          if (eventNameDirty && $('eventName').value.trim()) body.event_name = $('eventName').value.trim();
-          const result = await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/start`, { method: 'POST', body: JSON.stringify(body) });
-          eventNameDirty = false;
-          state.recording[slug] = { ...state.recording[slug], isRecording: true, eventId: result.eventId, eventName: result.eventName };
-          renderRecording();
-          status('Recording started. You can rename the event any time.');
-        } else {
-          await api(`/api/rooms/${encodeURIComponent(slug)}/recordings/stop`, { method: 'POST', body: JSON.stringify({}) });
-          status('Recording stopped');
-        }
-      } catch (error) { status(error.message); }
-      $('recordBtn').disabled = false;
+    $('roomBtn').addEventListener('click', () => setRoomOpen($('roomPanel').classList.contains('hidden')));
+    $('speakBtn').addEventListener('click', () => {
+      // Toggle the stage. While live it stays open: stop the broadcast to close it.
+      if (document.body.classList.contains('speaking') && !publisherMedia.active) {
+        setSpeaking(false);
+        stopPreview();
+        return;
+      }
+      setSpeaking(true);
+      startPreview();
+      if (!publisherMedia.active) $('broadcastName').focus();
     });
-    async function saveEventName() {
-      const slug = currentRoom(), eventId = state.recording[slug]?.eventId, name = $('eventName').value.trim();
-      if (!name) return status('Enter an event name');
-      if (!eventId) return status('Start recording first. The name you typed will be used.');
-      try {
-        const event = await api(`/api/rooms/${encodeURIComponent(slug)}/events/${eventId}`, { method: 'PUT', body: JSON.stringify({ name }) });
-        eventNameDirty = false;
-        state.recording[slug] = { ...state.recording[slug], eventName: event.name };
-        renderRecording();
-        status('Event name saved');
-      } catch (error) { status(error.message); }
-    }
-    $('saveEventBtn').addEventListener('click', saveEventName);
-    $('eventName').addEventListener('keydown', event => { if (event.key === 'Enter') saveEventName(); });
-    async function loadRoomPin(slug) {
-      try {
-        const access = await api(`/api/rooms/${encodeURIComponent(slug)}/access`);
-        if (slug !== currentRoom()) return;
-        $('roomPin').value = access.pin || '';
-        $('roomPin').placeholder = access.pin ? 'At least 6 characters'
-          : access.pinSet ? 'Set before PINs were viewable. Save it again to show it.' : 'No PIN yet. At least 6 characters';
-      } catch (error) { status(error.message); }
-    }
+    $('recordBtn').addEventListener('click', async () => {
+      if (recordBusyLabel) return;
+      if (state.recording.isRecording) {
+        if (!stopArmed) {
+          stopArmed = true;
+          renderLamp();
+          setTimeout(() => { stopArmed = false; renderLamp(); }, 3000);
+          return;
+        }
+        stopArmed = false;
+        await stopRecording();
+        return;
+      }
+      await startRecording(true);
+    });
+    $('recordWithoutBtn').addEventListener('click', () => startRecording(false));
+    $('recordRetryBtn').addEventListener('click', () => startRecording(true));
+    $('eventName').addEventListener('input', () => { eventNameDirty = true; });
+    $('eventName').addEventListener('change', saveEventName);
+    $('eventName').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); saveEventName(); } });
     $('savePinBtn').addEventListener('click', async () => {
-      try { await api(`/api/rooms/${encodeURIComponent(currentRoom())}/access`, { method: 'PUT', body: JSON.stringify({ pin: $('roomPin').value }) }); await loadRoomPin(currentRoom()); status('Room PIN saved. Co-hosts signed in with the old PIN were signed out.'); }
-      catch (error) { status(error.message); }
+      try {
+        await api('/api/access', { method: 'PUT', body: JSON.stringify({ pin: $('teamPin').value }) });
+        await loadTeamPin();
+        status('Team PIN saved. People signed in with the old PIN were signed out.');
+      } catch (error) { status(error.message); }
     });
     $('saveLanguagesBtn').addEventListener('click', async () => {
-      const languages = $('roomLanguages').value.split(/[,\n]/).map(value => value.trim()).filter(Boolean);
+      const languages = $('languages').value.split(/[,\n]/).map(value => value.trim()).filter(Boolean);
       try {
-        const result = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/languages`, { method: 'PUT', body: JSON.stringify({ languages }) });
+        const result = await api('/api/languages', { method: 'PUT', body: JSON.stringify({ languages }) });
         state.languages = result.languages;
-        $('roomLanguages').value = state.languages.join(', ');
-        refreshTeamControls(); renderLive(); status('Available languages saved');
+        $('languages').value = state.languages.join(', ');
+        state.publishers = (await api('/api/publishers')).publishers;
+        if (!currentPublisher()) state.activePublisherId = null;
+        refreshTeamControls();
+        renderLive();
+        status('Languages saved');
       } catch (error) { status(error.message); }
     });
-    async function startBroadcast() {
-      const name = $('broadcastName').value.trim();
-      const channel_name = $('broadcastChannel').value;
-      if (!name || !channel_name) return status('Enter your name and choose a language');
-      $('startBroadcastBtn').disabled = true;
-      try {
-        let pub = currentPublisher();
-        if (!pub) {
-          pub = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/publishers`, { method: 'POST', body: JSON.stringify({ name, channel_name }) });
-          state.publishers.push(pub);
-          state.activePublisherId = pub.id;
-          refreshTeamControls(); renderLive();
-        } else if (pub.name !== name || pub.channel_name !== channel_name) {
-          pub = await api(`/api/rooms/${encodeURIComponent(currentRoom())}/publishers/${pub.id}`, { method: 'PUT', body: JSON.stringify({ name, channel_name }) });
-          Object.assign(currentPublisher(), pub);
-          refreshTeamControls(); renderLive();
-        }
-        await publisherMedia.start({ roomSlug: currentRoom(), publisherId: pub.id, channelName: channel_name, deviceId: $('micDevice').value });
-        micMuted = false;
-        $('muteBroadcastBtn').textContent = 'Mute microphone';
-      } catch (error) { status(error.message); }
-      renderMediaButtons();
-    }
     $('startBroadcastBtn').addEventListener('click', startBroadcast);
-    $('stopBroadcastBtn').addEventListener('click', async () => { await publisherMedia.stop(); $('micStatus').textContent = 'Broadcast stopped'; renderMediaButtons(); });
+    $('stopBroadcastBtn').addEventListener('click', stopBroadcast);
+    $('unmuteBroadcastBtn').addEventListener('click', () => {
+      micMuted = false;
+      publisherMedia.setMuted(false);
+      renderStage();
+    });
     $('muteBroadcastBtn').addEventListener('click', () => {
-      micMuted = !micMuted; publisherMedia.setMuted(micMuted);
-      $('muteBroadcastBtn').textContent = micMuted ? 'Unmute microphone' : 'Mute microphone';
-      $('micStatus').textContent = micMuted ? 'Microphone muted' : `Broadcasting to ${currentPublisher()?.channel_name || ''}`;
+      micMuted = true;
+      publisherMedia.setMuted(true);
+      setMeter(0);
+      renderStage();
     });
-    $('micDevice').addEventListener('change', async () => { if (publisherMedia.active) await startBroadcast(); });
-    $('listenBtn').addEventListener('click', async () => {
-      const channelName = $('listenChannel').value;
-      if (!channelName) return status('Choose a channel to listen to');
-      $('listenBtn').disabled = true;
-      try { await listenerMedia.start({ roomSlug: currentRoom(), channelName }); }
-      catch (error) { status(error.message); }
-      renderMediaButtons();
+    $('micChangeBtn').addEventListener('click', async () => {
+      const opening = $('micDevices').classList.toggle('hidden') === false;
+      $('micChangeBtn').setAttribute('aria-expanded', String(opening));
+      // The list fills when the mic preview starts; if it has not yet, list devices now.
+      if (opening && $('micDevice').options.length === 0) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          fillDevices(devices.filter(device => device.kind === 'audioinput'));
+        } catch (error) { status(error.message); }
+      }
     });
-    $('stopListenBtn').addEventListener('click', async () => { await listenerMedia.stop(); $('listenStatus').textContent = 'Listening stopped'; renderMediaButtons(); });
-    $('listenChannel').addEventListener('change', async () => {
-      if (!listenerMedia.active) return;
-      if ($('listenChannel').value) await listenerMedia.start({ roomSlug: currentRoom(), channelName: $('listenChannel').value });
-      else await listenerMedia.stop();
-      renderMediaButtons();
+    $('micDevice').addEventListener('change', async () => {
+      const selected = $('micDevice').selectedOptions[0];
+      $('micDeviceLabel').textContent = selected && selected.value ? selected.textContent : 'Default microphone';
+      if (publisherMedia.active) await startBroadcast();
+      else startPreview();
     });
-    window.addEventListener('beforeunload', () => { publisherMedia.dispose(); listenerMedia.dispose(); });
-    api('/api/auth/login-options').then(options => {
-      if (options.roomCodeRequired) return;
-      $('loginRoomField').classList.add('hidden');
-      $('loginHint').textContent = 'Use the PIN your organizer gave you. No special link is needed.';
-    }).catch(() => {});
+    $('broadcastChannel').addEventListener('change', renderCue);
+    $('broadcastName').addEventListener('change', () => localStorage.setItem('studioBroadcastName', $('broadcastName').value.trim()));
+    async function hearChannel(channelName) {
+      try {
+        if (listenerMedia.active) await listenerMedia.stop();
+        state.cue = false;
+        state.cueChannel = null;
+        state.listenStatus = '';
+        if (!channelName) return;
+        await listenerMedia.start({ channelName });
+        state.cue = true;
+        state.cueChannel = channelName;
+      } catch (error) {
+        state.cue = false;
+        state.cueChannel = null;
+        state.listenStatus = error.message;
+      }
+    }
+    $('cueBtn').addEventListener('click', async () => {
+      await hearChannel(listenerMedia.active ? null : cueTarget());
+      renderCue();
+    });
+    $('transcriptSession').addEventListener('change', () => {
+      const sessionId = Number($('transcriptSession').value);
+      if (!sessionId) return;
+      const selected = transcripts.sessions.find(session => session.id === sessionId);
+      transcripts.followActive = selected?.status === 'active';
+      state.reviewingArchive = true;
+      state.boardChannel = null;
+      loadTranscriptSession(sessionId);
+    });
+    $('transcriptChannel').addEventListener('change', () => openTranscriptChannel($('transcriptChannel').value));
+    $('transcriptPrevBtn').addEventListener('click', () => { transcripts.offset = Math.max(0, transcripts.offset - transcripts.limit); loadTranscripts(); });
+    $('transcriptNextBtn').addEventListener('click', () => { transcripts.offset += transcripts.limit; loadTranscripts(); });
+    $('transcriptRestartBtn').addEventListener('click', () => restartTranscriptChannel(transcripts.channelName));
+    $('transcriptStopBtn').addEventListener('click', async () => {
+      const session = transcripts.selected;
+      if (session?.status !== 'active') return;
+      if (!confirm(`Stop transcribing "${session.eventName || 'Untitled'}"? The recording continues.`)) return;
+      try {
+        await api(`/api/transcriptions/sessions/${session.id}/stop`, { method: 'POST', body: JSON.stringify({ reason: 'Stopped from studio' }) });
+        transcripts.followActive = false;
+        await loadTranscripts();
+      } catch (error) { transcriptStatus(error.message || 'Failed to stop transcription'); }
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') setChatOpen(false); });
+    window.addEventListener('beforeunload', () => { stopPreview(); publisherMedia.dispose(); listenerMedia.dispose(); closeTranscriptBinding(); });
+
+    renderLoginRole();
+    const signedOutReason = sessionStorage.getItem('studioSignedOut');
+    if (signedOutReason) { sessionStorage.removeItem('studioSignedOut'); $('loginError').textContent = signedOutReason; }
     api('/api/auth/me').then(showStudio).catch(() => {});
   </script>
 </body>

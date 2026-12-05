@@ -5,7 +5,7 @@
  * owns its connection and cleans up idempotently.
  *
  * Lifecycle:
- *   const sig = await SignalingChannel.open(path);   // path like '/ws' or '/ws/admin'
+ *   const sig = await SignalingChannel.open(path);   // path like '/ws' or '/ws/studio'
  *   sig.onEvent = (message) => {};                    // server-pushed messages
  *   sig.onClose = () => {};                           // abnormal close
  *   const res = await sig.request(action, data, responses);

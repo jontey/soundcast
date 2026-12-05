@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{site.name}} Soundcast Translation Guide v{{doc.version}}</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --ink: #1d2433; --muted: #5b6475; --line: #d9dee7; --navy: #222d3f; --accent: #f29a1d;
+    --violet: #7b4cf0; --info-bg: #edf4fc; --info: #2b7bd0; --warn-bg: #fdf4e7;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "IBM Plex Sans", "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  code, .mono { font-family: "IBM Plex Mono", Menlo, monospace; font-size: .92em; background: #f1f3f6; padding: 1px 5px; border-radius: 3px; }
+  .page { width: 210mm; height: 297mm; padding: 17mm 16mm 20mm; position: relative; overflow: hidden; page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .foot { position: absolute; left: 16mm; right: 16mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 7.5pt; color: var(--muted); }
+  h1.sec { font-size: 19pt; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 2.5px solid var(--navy); }
+  h1.sec .n { color: var(--violet); margin-right: 6px; }
+  h1.sec .g { font: 700 9pt "IBM Plex Mono", Menlo, monospace; color: var(--accent); letter-spacing: .12em; margin-right: 12px; vertical-align: 3px; }
+  h2 { font-size: 12pt; margin: 16px 0 7px; }
+  p { margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 9.5pt; }
+  th { background: var(--navy); color: white; text-align: left; font-weight: 500; padding: 6px 9px; }
+  td { padding: 6px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.tight { font-size: 8.8pt; } table.tight td { padding: 4px 8px; line-height: 1.4; }
+  .note { font-size: 8.5pt; color: var(--muted); }
+  .callout { background: var(--info-bg); border-left: 4px solid var(--info); padding: 8px 12px; margin: 10px 0; font-size: 9.5pt; }
+  .callout.warn { background: var(--warn-bg); border-left-color: var(--accent); }
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 6px 0 7px 30px; border-bottom: 1px dashed var(--line); }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--navy); color: white; font-size: 8.5pt; font-weight: 700; text-align: center; line-height: 20px; }
+  .shot { margin: 8px 0 4px; }
+  .shot img { width: 100%; display: block; border: 1px solid var(--line); border-radius: 4px; }
+  .cap { font-size: 8pt; color: var(--muted); margin-bottom: 8px; }
+  .row { display: flex; gap: 14px; align-items: flex-start; }
+  .row > .grow { flex: 1; }
+  ul.check { list-style: none; padding: 0; margin: 0 0 6px; }
+  ul.check li { padding: 6px 0 6px 26px; position: relative; border-bottom: 1px dashed var(--line); }
+  ul.check li::before { content: ""; position: absolute; left: 0; top: 8px; width: 13px; height: 13px; border: 1.5px solid var(--navy); border-radius: 3px; }
+  .flow { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; }
+  .node { flex: 1; border: 2px solid; border-radius: 6px; overflow: hidden; text-align: center; font-size: 8.5pt; }
+  .node .h { color: white; font-weight: 600; padding: 4px; }
+  .node .b { padding: 8px 4px; }
+  .node .b strong { font-family: "IBM Plex Mono", Menlo, monospace; font-size: 8pt; display: block; }
+  .arrow { font-size: 8pt; color: var(--muted); text-align: center; width: 70px; }
+  .arrow::after { content: "⟶"; display: block; font-size: 18pt; line-height: 1; color: #5a6270; }
+  .new { display: inline-block; font: 700 7pt "IBM Plex Mono", Menlo, monospace; background: var(--accent); color: white; padding: 0 5px; border-radius: 3px; vertical-align: 1px; letter-spacing: .05em; }
+  /* Cover */
+  .cover { background: #232f40; color: white; padding: 0; }
+  .cover .band { position: absolute; left: 22mm; top: 98mm; border-left: 5px solid var(--accent); padding-left: 10mm; width: 160mm; }
+  .cover .kick { font: 700 9pt "IBM Plex Mono", Menlo, monospace; color: var(--accent); letter-spacing: .14em; }
+  .cover h1 { font-size: 34pt; line-height: 1.12; margin: 8mm 0 6mm; }
+  .cover .lead { font-size: 12pt; color: #cfd6e2; }
+  .cover table { position: absolute; left: 22mm; right: 22mm; bottom: 24mm; width: auto; background: white; color: var(--ink); }
+  .cover td:first-child { background: #f3f4f6; color: var(--muted); width: 38mm; }
+  /* Listener card */
+  .card { border: 3px solid #12a08a; border-radius: 16px; padding: 12mm 12mm 9mm; text-align: center; margin-top: 12mm; }
+  .card .k { color: #12a08a; font-weight: 700; font-size: 10pt; }
+  .card h1 { font-size: 30pt; margin: 4mm 0 8mm; }
+  .card .qrs { display: flex; gap: 10mm; justify-content: center; }
+  .card .q { border: 1px solid var(--line); border-radius: 12px; padding: 7mm 6mm; width: 75mm; }
+  .card .q img { width: 48mm; height: 48mm; margin: 4mm 0; }
+  .card .num { display: inline-block; flex: none; text-align: center; width: 30px; height: 30px; border-radius: 50%; background: #12a08a; color: white; font-weight: 700; line-height: 30px; margin-right: 8px; }
+  .card .big { font: 700 15pt "IBM Plex Mono", Menlo, monospace; }
+  .card .small { font-size: 9pt; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- 1. Cover -->
+<section class="page cover">
+  <div class="band">
+    <div class="kick">HANDOVER · LIVE TRANSLATION</div>
+    <h1>Soundcast<br>Translation Guide</h1>
+    <div class="lead">How listeners hear live translation on their phones, how interpreters broadcast, and how the AV team runs, records, transcribes and fixes Soundcast at {{site.hall}}.</div>
+  </div>
+  <table>
+    <tr><td>Document</td><td>{{doc.id}} · version {{doc.version}}</td></tr>
+    <tr><td>Date</td><td>{{doc.date}}</td></tr>
+    <tr><td>For</td><td>Event coordinators, interpreters, AV team</td></tr>
+    <tr><td>Replaces</td><td>{{doc.replaces}}</td></tr>
+    <tr><td>Companion</td><td>{{doc.companion}}</td></tr>
+  </table>
+</section>
+
+<!-- 2. At a glance -->
+<section class="page">
+  <h1 class="sec"><span class="n">1</span>Soundcast at a glance</h1>
+  <p><strong>Soundcast</strong> sends live interpretation to listeners' own phones over the hall Wi-Fi. Listeners open a web page; there is no app to install and no Internet connection is needed. When the owner records an event, Soundcast also writes a live transcript of each language.</p>
+  <div class="flow">
+    <div class="node" style="border-color:#ec7a12"><div class="h" style="background:#ec7a12">1 · Interpreter</div><div class="b" style="background:#fdf0e3"><strong>laptop + microphone</strong>{{server.host}}/studio, team PIN</div></div>
+    <div class="arrow">speech</div>
+    <div class="node" style="border-color:#8b55f5"><div class="h" style="background:#8b55f5">2 · Soundcast server</div><div class="b" style="background:#f2edfe"><strong>{{server.name}}</strong>always on, {{server.location}}</div></div>
+    <div class="arrow">over Wi-Fi</div>
+    <div class="node" style="border-color:#12a08a"><div class="h" style="background:#12a08a">3 · Listeners</div><div class="b" style="background:#e5f5f2"><strong>phone + headphones</strong>open {{server.host}}</div></div>
+  </div>
+  <p class="note" style="text-align:center">No app and no Internet needed. Everything stays inside the hall network. Listeners join {{wifi.guest}} (open) or {{wifi.main}}; the router lets both reach only this server.</p>
+
+  <h2>Who does what</h2>
+  <table>
+    <tr><th style="width:24%">Role</th><th style="width:24%">Signs in as</th><th>Can</th></tr>
+    <tr><td><strong>Listener</strong></td><td>Nothing</td><td>Pick a language channel and listen</td></tr>
+    <tr><td><strong>Interpreter</strong></td><td><strong>Publisher</strong>, with the team PIN</td><td>Broadcast on a language channel, hear another channel, read and correct the live transcript, send messages to the team or to the owner only</td></tr>
+    <tr><td><strong>Owner</strong> (AV lead)</td><td><strong>Owner</strong>, with the owner password</td><td>Watch every channel at once, record and transcribe, change the team PIN and the languages, copy listener links, read past transcripts. Can also broadcast (Speak).</td></tr>
+  </table>
+
+  <h2>Language channels</h2>
+  <table>
+    <tr><th style="width:24%">Channel</th><th>Used for</th></tr>
+    <tr><td><strong>main</strong></td><td>The room's main channel</td></tr>
+    <tr><td><strong>EN/ZH</strong></td><td>English / Chinese interpretation</td></tr>
+    <tr><td><strong>BM</strong></td><td>Bahasa Malaysia interpretation</td></tr>
+  </table>
+  <p class="note">The owner can rename or add channels (Guide C, step 6). Update this table when that happens.</p>
+
+  <h2>Addresses to remember</h2>
+  <table>
+    <tr><th style="width:40%">Who</th><th>Opens</th></tr>
+    <tr><td>Listeners</td><td><code>http://{{server.host}}</code></td></tr>
+    <tr><td>Interpreters and owner</td><td><code>https://{{server.host}}/studio</code> (note the <strong>s</strong> in https)</td></tr>
+  </table>
+  <div class="callout">The team PIN and the owner password are kept in the site password manager. Give the PIN to interpreters privately, on the day; never print it on public signs. The PIN used to be called the <em>room PIN</em>; it is the same thing.</div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 2 of 13</span></div>
+</section>
+
+<!-- 3. Checklist -->
+<section class="page">
+  <h1 class="sec"><span class="n">2</span>Event checklist</h1>
+  <h2>The day before</h2>
+  <ul class="check">
+    <li>Confirm which language channels are needed. Add any missing ones (Guide C, step 6).</li>
+    <li>Send interpreters the team PIN privately, with this guide's Guide B.</li>
+    <li>Print the listener card (page 5) and place it at the entrances and on seats.</li>
+  </ul>
+  <h2>One hour before</h2>
+  <ul class="check">
+    <li>Check the {{server.name}} is on and awake.</li>
+    <li>On a phone, join <strong>{{wifi.guest}}</strong>, open <code>http://{{server.host}}</code>: the Listener page appears.</li>
+    <li>Each interpreter signs in and does a sound check: one interpreter clicks <strong>Go live</strong>, another clicks <strong>Hear</strong> on that channel with headphones on.</li>
+    <li>Owner: sign in and check the channel list shows each interpreter as <em>live</em>.</li>
+    <li>Owner: click <strong>Record</strong> if the event is to be kept (Guide C, step 3). Allow up to a minute the first time while transcription starts.</li>
+  </ul>
+  <h2>During the event</h2>
+  <ul class="check">
+    <li>The status pill at the top of the studio shows whether it is recording and how many people are listening. Glance at it from time to time.</li>
+    <li>Owner: the channel list shows who is live on each language and how many listen. An amber row means people are listening to a language nobody is speaking on.</li>
+    <li>Interpreters hand over by one clicking <strong>Stop</strong> and the next clicking <strong>Go live</strong> on the same language. Use <strong>Messages</strong> to coordinate.</li>
+  </ul>
+  <h2>Afterwards</h2>
+  <ul class="check">
+    <li>Interpreters click <strong>Stop</strong> and <strong>Sign out</strong>.</li>
+    <li>Owner: click <strong>Stop</strong> in the header, then <strong>Stop?</strong> to confirm. Check the event has a proper name.</li>
+    <li>Owner: read through the transcripts and fix obvious mistakes (Guide C, step 5).</li>
+    <li>If the PIN was shared widely, change it (Guide C, step 6).</li>
+  </ul>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 3 of 13</span></div>
+</section>
+
+<!-- 4. Guide A -->
+<section class="page">
+  <h1 class="sec"><span class="g">GUIDE A</span>Listen on a phone</h1>
+  <div class="row">
+    <div class="grow">
+      <ol class="steps">
+        <li>Connect the phone to the Wi-Fi <strong>{{wifi.guest}}</strong> (no password), or scan the first QR code on the listener card. Guests already on <strong>{{wifi.main}}</strong> can stay on it.</li>
+        <li>Open the browser and type <code>http://{{server.host}}</code> <strong>in full</strong> into the address bar, or scan the second QR code. Without the <code>http://</code> some phones run a Google search instead of opening the page.</li>
+        <li>Choose your language under <strong>Select Channel (1)</strong>.</li>
+        <li>Tap <strong>Start Listening (2)</strong>. Plug in headphones first so the audio does not disturb others.</li>
+        <li>To stop, close the page.</li>
+      </ol>
+      <div class="callout"><strong>If nothing plays:</strong> check the volume, then tap <strong>Start Listening</strong> again. If the page does not open, make sure the phone is on {{wifi.guest}}, not mobile data. If the phone says the Wi-Fi has no Internet, choose <strong>Stay connected</strong> (or <strong>Keep Wi-Fi</strong>).</div>
+      <div class="callout"><strong>Links straight to a language</strong> <span class="new">NEW</span><br>The owner can copy a link for each language from <strong>Room → Listener links</strong> (Guide C, step 6). Opening it shows the listener page with that language already chosen, for example <code>http://{{server.host}}/?channel=BM</code>. Use these for language-specific signs or messages.</div>
+    </div>
+    <div style="width:62mm">
+      <div class="shot"><img src="images/listener.png" style="border-radius:14px"></div>
+      <div class="cap">The listener page with EN/ZH chosen.</div>
+    </div>
+  </div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 4 of 13</span></div>
+</section>
+
+<!-- 5. Listener card -->
+<section class="page">
+  <div class="card">
+    <div class="k">Live translation · Terjemahan langsung · 同声传译</div>
+    <h1>Listen on your phone</h1>
+    <div class="qrs">
+      <div class="q"><div><span class="num">1</span><strong>Join the Wi-Fi</strong></div><img src="{{qr.wifi}}"><div class="big">{{wifi.guest}}</div><div class="small">no password · if asked, choose <em>Stay connected</em></div></div>
+      <div class="q"><div><span class="num">2</span><strong>Open the page</strong></div><img src="{{qr.page}}"><div class="big">http://{{server.host}}</div><div class="small">or type it in full in the address bar</div></div>
+    </div>
+    <div style="margin:9mm 0 6mm; display:flex; justify-content:center; align-items:center; gap:8px; text-align:left">
+      <span class="num">3</span><div><span style="font-size:14pt">Choose your language and tap <strong>Start Listening</strong></span><br><span class="small">Please use headphones</span></div>
+    </div>
+    <p class="small">Imbas kod QR 1 untuk Wi-Fi, kemudian kod QR 2, atau taip <strong>http://{{server.host}}</strong>. Pilih bahasa.</p>
+    <p class="small">扫描二维码 1 连接 Wi-Fi，再扫描二维码 2，或输入 <strong>http://{{server.host}}</strong>，然后选择语言。</p>
+  </div>
+  <p class="cap" style="text-align:center;margin-top:3mm">Listener card. Print on A4 and display at entrances, or cut and place on seats.</p>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 5 of 13</span></div>
+</section>
+
+<!-- 6. Guide B part 1 -->
+<section class="page">
+  <h1 class="sec"><span class="g">GUIDE B</span>Broadcast as an interpreter</h1>
+  <table class="tight">
+    <tr><th colspan="2" style="background:#f3f4f6;color:var(--muted)">You need</th></tr>
+    <tr><td>A laptop with Chrome or Edge</td><td>On {{wifi.main}}, {{wifi.guest}} or {{wifi.staff}} Wi-Fi</td></tr>
+    <tr><td>A microphone or headset</td><td>Plugged in before you start</td></tr>
+    <tr><td>The team PIN</td><td>From the AV lead</td></tr>
+  </table>
+  <ol class="steps">
+    <li>Go to <code>https://{{server.host}}/studio</code>. The first time, the browser warns the connection is not private; click <strong>Advanced</strong>, then <strong>Proceed</strong>. The <strong>https</strong> is required: without it the browser will not allow the microphone.</li>
+    <li>Leave <strong>I am joining as</strong> on <strong>Publisher (1)</strong>, type the team PIN <strong>(2)</strong> and click <strong>Enter studio (3)</strong>.</li>
+  </ol>
+  <div class="shot" style="width:55%"><img src="images/signin.png"></div>
+  <div class="cap">The studio sign-in page.</div>
+  <ol class="steps" style="counter-reset:s 2">
+    <li>Type your name <strong>(1)</strong> and choose your <strong>Language (2)</strong>. The browser asks for the microphone the first time; click <strong>Allow</strong>. The bar under <em>Microphone</em> moves when you speak. To use another microphone, click <strong>Change (3)</strong>.</li>
+    <li>Click <strong>Go live (4)</strong>. The panel turns dark and shows <em>On air</em>.</li>
+  </ol>
+  <div class="shot" style="width:82%"><img src="images/pub-ready.png"></div>
+  <div class="cap">Ready to broadcast. (5) lets you hear another language; (6) opens Messages.</div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 6 of 13</span></div>
+</section>
+
+<!-- 7. Guide B part 2 -->
+<section class="page">
+  <div class="row">
+    <div class="grow">
+      <ol class="steps" style="counter-reset:s 4">
+        <li><strong>On air.</strong> The panel shows your language and how many people are listening to it <strong>(1)</strong>. Click <strong>Mute (2)</strong> to cough or talk to a colleague; the panel turns brown and says <em>Muted</em>, and listeners hear silence. Click <strong>Unmute</strong> to continue.</li>
+        <li>To hand over or finish, click <strong>Stop (3)</strong>. To switch language, click Stop, change the language, then <strong>Go live</strong> again.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <div class="grow"><div class="shot"><img src="images/pub-live.png" style="height:43mm;width:auto;margin:0 auto"></div><div class="cap">On air.</div></div>
+    <div class="grow"><div class="shot"><img src="images/pub-muted.png" style="height:43mm;width:auto;margin:0 auto"></div><div class="cap">Muted: still on air, but listeners hear nothing.</div></div>
+  </div>
+  <ol class="steps" style="counter-reset:s 6">
+    <li><strong>Hear another language.</strong> The box under the panel offers <strong>Hear</strong> plus a language other than yours. Click it to hear that channel; click <strong>Stop hearing</strong> to end. Always use headphones, or the sound will feed back into your microphone.</li>
+    <li><strong>Live transcript</strong> <span class="new">NEW</span>. While the owner is recording with transcription, a transcript of your language appears under the panel as you speak. You can correct words in it; everyone in the studio sees the same text.</li>
+    <li><strong>Messages (1)</strong> opens a chat. Choose who sees it under <strong>To (2)</strong>: <em>Everyone</em> in the studio, or <em>Owner only</em> for the AV lead. Type <strong>(3)</strong> and press Enter. A number on the Messages button counts new messages while the chat is closed. Click <strong>Sign out</strong> when you finish.</li>
+  </ol>
+  <div class="shot"><img src="images/chat.png"></div>
+  <div class="cap">Messages, open beside the studio. Owner-only messages are marked in purple.</div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 7 of 13</span></div>
+</section>
+
+<!-- 8. Guide C part 1 -->
+<section class="page">
+  <h1 class="sec"><span class="g">GUIDE C</span>Run the room as the owner</h1>
+  <ol class="steps">
+    <li>Go to <code>https://{{server.host}}/studio</code>, choose <strong>Owner</strong> under <strong>I am joining as</strong>, type the owner password and click <strong>Enter studio</strong>.</li>
+    <li><strong>Watch the channels.</strong> The owner's studio opens on a list of every language <strong>(5)</strong>. A green dot means someone is live; the row says how many people are live and listening. Grey and <em>Quiet</em> means nobody is broadcasting. An <strong>amber row</strong> saying <em>listening, nobody speaking</em> means people are waiting on a language with no interpreter: find someone, or ask in Messages. The header holds the status pill <strong>(1)</strong>, <strong>Record (2)</strong>, <strong>Speak (3)</strong> and <strong>Room (4)</strong>.</li>
+  </ol>
+  <div class="shot"><img src="images/owner-board.png"></div>
+  <div class="cap">The owner's studio before recording. EN/ZH is live; BM is amber because a listener is waiting and nobody is speaking.</div>
+  <ol class="steps" style="counter-reset:s 2">
+    <li><strong>Record the event.</strong> Click <strong>Record</strong>. The pill says <em>Starting transcription</em> while the transcriber loads; the first start of the day can take up to a minute. When the dot turns red the event is recording. Every channel is recorded separately.<br>If transcription cannot start, the studio offers <strong>Record without transcription</strong> or <strong>Try transcription again</strong>. Nothing is recorded until you choose one.</li>
+    <li><strong>Name the event.</strong> A name box appears next to the pill while recording. Replace the automatic name (for example <em>Event 2026-12-07 09:30</em>) with something like <em>2026-12-07 Sunday service</em> and press Enter.</li>
+  </ol>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 8 of 13</span></div>
+</section>
+
+<!-- 9. Guide C part 2 -->
+<section class="page">
+  <div class="shot"><img src="images/owner-recording.png"></div>
+  <div class="cap">Recording. (1) status pill, (2) event name, (3) Stop, (4) the channel you picked, (5) hear it, (6) its live transcript.</div>
+  <ol class="steps" style="counter-reset:s 4">
+    <li><strong>Check a channel.</strong> Click a language in the list <strong>(4)</strong>. The box above offers <strong>Hear</strong> that language in your headphones <strong>(5)</strong>, and its live transcript opens below <strong>(6)</strong>. Correct the text there if needed. <strong>Restart</strong> restarts the transcriber for that channel if it stops producing text; <strong>Stop transcription</strong> stops transcribing every channel while the recording carries on.</li>
+    <li><strong>Stop recording.</strong> Click <strong>Stop (3)</strong>, then click it again within three seconds when it says <strong>Stop?</strong>. The second click stops a stray click from ending the recording.</li>
+  </ol>
+  <div class="shot" style="width:60%"><img src="images/owner-stop-confirm.png"></div>
+  <div class="cap">The confirmation click.</div>
+  <div class="callout"><strong>Speak.</strong> To make an announcement yourself, click <strong>Speak</strong> in the header. The interpreter panel from Guide B opens above the channel list; use it the same way. Click Speak again to close it once you have stopped.</div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 9 of 13</span></div>
+</section>
+
+<!-- 10. Guide C part 3 -->
+<section class="page">
+  <ol class="steps" style="counter-reset:s 6">
+    <li><strong>Room settings.</strong> Click <strong>Room</strong> in the header.
+      <ul style="margin:4px 0 0; padding-left:18px">
+        <li><strong>Team PIN (1)</strong>: type a new PIN of at least 6 characters and click <strong>Save PIN (2)</strong>. Everyone signed in with the old PIN is signed out at once, so change it between events, not during one.</li>
+        <li><strong>Languages (3)</strong>: edit the list, separating names with commas, and click <strong>Save languages (4)</strong>. Removing a language takes off anyone broadcasting on it. Do this before the event.</li>
+        <li><strong>Listener links (5)</strong>: each opens the listener page on that language. <strong>Copy</strong> puts the link on the clipboard.</li>
+        <li><strong>Earlier transcripts (6)</strong>: pick a past event to read its transcripts; <strong>Newer</strong> and <strong>Older</strong> page through the list.</li>
+      </ul>
+    </li>
+  </ol>
+  <div class="row" style="margin-top:8px">
+    <div style="width:62%"><div class="shot"><img src="images/owner-room.png"></div><div class="cap">The Room panel. The PIN is hidden in this picture.</div></div>
+    <div class="grow">
+      <h2 style="margin-top:6px">Where recordings are kept</h2>
+      <p>On the {{server.name}}, in the <strong>Music → soundcast</strong> folder. Each recording is a folder named <code>soundcast_</code> plus its start date and time, for example <code>soundcast_20261207_013000</code>, with one sub-folder per language channel holding the audio (<code>.ogg</code>) and a <code>metadata.json</code>.</p>
+      <div class="callout warn">The time in the folder name is <strong>UTC, 8 hours behind Malaysian time</strong>: <code>013000</code> is 9:30 am. The event name is kept in the studio, not in the folder name.</div>
+      <p>Transcripts are kept in Soundcast's database and read from <strong>Room → Earlier transcripts</strong>.</p>
+      <p>{{recordings.note}}</p>
+    </div>
+  </div>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 10 of 13</span></div>
+</section>
+
+<!-- 11. Troubleshooting -->
+<section class="page">
+  <h1 class="sec"><span class="n">3</span>When something goes wrong</h1>
+  <table class="tight">
+    <tr><th style="width:32%">What you see</th><th>Try this</th></tr>
+    <tr><td><strong>The phone shows Google search results</strong> instead of the Listener page</td><td>Type the address in full, <code>http://{{server.host}}</code>, or scan QR code 2 on the listener card.</td></tr>
+    <tr><td><strong>The phone says the Wi-Fi has no Internet</strong> and switches to mobile data</td><td>Choose <strong>Stay connected</strong> / <strong>Keep Wi-Fi</strong>. If it keeps switching, turn mobile data off while listening.</td></tr>
+    <tr><td><strong>{{server.host}} does not open</strong> on a phone</td><td>Check the phone is on {{wifi.guest}} or {{wifi.main}}. Try <code>http://{{server.ip}}</code>; it opens the same page. If that works, the network's name lookup is broken: use the number for now and call the network technician.</td></tr>
+    <tr><td><strong>No page opens at all</strong>, on any phone</td><td>The Mac mini may be off or asleep. Wake it. If it still fails, restart Soundcast (next page).</td></tr>
+    <tr><td><strong>Page opens, but no sound</strong></td><td>Is an interpreter live on that channel? On the owner's channel list that language shows as an amber row, <em>listening, nobody speaking</em>. Check phone volume; tap Start Listening again.</td></tr>
+    <tr><td><strong>The studio says "The browser blocked the microphone"</strong></td><td>The address must start with <strong>https</strong>. Allow the microphone for {{server.host}} in the browser's site settings, then click <strong>Try again</strong>.</td></tr>
+    <tr><td><strong>"No sound from the microphone"</strong> while on air</td><td>The microphone is sending silence. Check it is plugged in and not muted on the headset, or click <strong>Change</strong> and pick the right one.</td></tr>
+    <tr><td><strong>"Incorrect PIN"</strong></td><td>The PIN was changed. Get the current one from the AV lead. After 8 wrong tries the studio says <em>Too many attempts</em>; wait 5 minutes.</td></tr>
+    <tr><td><strong>Signed out with "the team PIN changed"</strong></td><td>The owner saved a new PIN. Sign in again with the new one.</td></tr>
+    <tr><td><strong>Record stays on "Starting transcription"</strong> or offers <strong>Record without transcription</strong></td><td>The transcriber did not start. Choose <strong>Record without transcription</strong> so the event is still recorded, then tell the technician.</td></tr>
+    <tr><td><strong>The live transcript stops updating</strong></td><td>Owner: pick that channel and click <strong>Restart</strong> on its transcript.</td></tr>
+    <tr><td><strong>Echo or howling</strong></td><td>Someone is hearing a channel without headphones, near a microphone. Use headphones or click Stop hearing.</td></tr>
+    <tr><td><strong>Audio drops for some listeners</strong></td><td>Weak Wi-Fi in that area. Ask them to move nearer an access point, or switch to {{wifi.main}}.</td></tr>
+    <tr><td><strong>Sound is fine in the studio but listeners hear nothing</strong>, everything else works</td><td>The router's translation rules may be missing. Call the network technician ({{network.rulesReference}}).</td></tr>
+  </table>
+  <h2>Who to call</h2>
+  <table>
+    <tr><th>For</th><th>Contact</th><th>Phone</th></tr>
+    <tr><td>AV lead (Soundcast owner)</td><td>{{contacts.avLead.name}}</td><td>{{contacts.avLead.phone}}</td></tr>
+    <tr><td>Network technician</td><td>{{contacts.network.name}}</td><td>{{contacts.network.phone}}</td></tr>
+  </table>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 11 of 13</span></div>
+</section>
+
+<!-- 12. Behind the scenes -->
+<section class="page">
+  <h1 class="sec"><span class="n">4</span>Behind the scenes</h1>
+  <p class="note">For the technician. Listeners and interpreters can skip this page.</p>
+  <table>
+    <tr><th style="width:20%">Part</th><th>Detail</th></tr>
+    <tr><td>Server</td><td>{{server.name}}, user <code>{{server.user}}</code>, address {{server.ip}} ({{network.avName}}). Must stay logged in: Soundcast starts when that user logs in.</td></tr>
+    <tr><td>Soundcast</td><td><code>{{server.installDir}}</code>, branch <code>main</code>, single room. Run by PM2 as <code>soundcast</code>, port 3000. Settings in <code>.env</code> (owner password, recording folder).</td></tr>
+    <tr><td>Transcriber <span class="new">NEW</span></td><td>A local speech-to-text helper (<code>asr-sidecar/</code>, model <code>Qwen3-ASR-0.6B-8bit</code>) Soundcast starts one per language channel when a recording begins, on 127.0.0.1 from port 8765 upward. Apple Silicon only; nothing leaves the Mac mini.</td></tr>
+    <tr><td>Web front</td><td>Caddy (system service, config <code>{{server.caddyfile}}</code>) answers <code>{{server.host}}</code> on ports 80 and 443 with its own certificate, and <code>http://{{server.ip}}</code> as a fallback, and forwards to port 3000. Reload after editing with <code>caddy reload --config {{server.caddyfile}}</code>.</td></tr>
+    <tr><td>Name</td><td>The router's DNS maps <code>{{server.host}}</code> to {{server.ip}}.</td></tr>
+    <tr><td>Firewall</td><td>{{network.routerRules}} let {{wifi.guest}} and {{wifi.main}} reach {{server.ip}} on TCP 80, 443 and UDP 40000–49999 (audio). Everything else on the {{network.avName}} stays blocked.</td></tr>
+    <tr><td>Recordings</td><td><code>~/Music/soundcast/soundcast_&lt;UTC date&gt;_&lt;UTC time&gt;/&lt;channel&gt;/*.ogg</code></td></tr>
+  </table>
+  <h2>Restart Soundcast</h2>
+  <p>Stop any recording in the studio first. Then open Terminal on the Mac mini (or SSH to it) and run:</p>
+  <p><code>pm2 restart soundcast</code> &nbsp; then &nbsp; <code>pm2 logs soundcast --lines 50</code></p>
+  <p class="note">If <code>pm2</code> is not found in an SSH session, prefix the command with <code>PATH={{server.nodeBin}}:$PATH</code>. Restarting drops every listener and interpreter for a few seconds; they need to press Start / Go live again.</p>
+  <h2>Known gaps</h2>
+  <ul style="margin-top:0;padding-left:18px">
+    <li>The audio port range (UDP 40000–49999) is the software default and is not pinned in the settings. Pin it ({{network.portRiskReference}}).</li>
+    <li>The {{server.host}} certificate is self-issued, so interpreters see a warning once per device.</li>
+  </ul>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 12 of 13</span></div>
+</section>
+<!-- 13. What changed -->
+<section class="page">
+  <h1 class="sec"><span class="n">5</span>What changed in version 1.1</h1>
+  <p>The studio was redesigned in December 2026. Listeners see no difference. Interpreters and the owner will find these renamed or moved:</p>
+  <table>
+    <tr><th style="width:30%">Before (v1.0)</th><th>Now (v1.1)</th></tr>
+    <tr><td>Room co-host or publisher; room PIN</td><td><strong>Publisher</strong>; <strong>team PIN</strong></td></tr>
+    <tr><td>Start broadcast / Stop broadcast / Mute microphone</td><td><strong>Go live</strong>, then <strong>Mute</strong> / <strong>Unmute</strong> and <strong>Stop</strong></td></tr>
+    <tr><td>Listen panel with a channel picker</td><td><strong>Hear</strong> another language from the box under the panel</td></tr>
+    <tr><td>Recording panel behind the status button</td><td><strong>Record</strong> in the header, with live transcription; Stop needs a second click</td></tr>
+    <tr><td>Owner settings at the bottom of the page; Advanced admin</td><td><strong>Room</strong> panel: team PIN, languages, listener links, earlier transcripts. Advanced admin is gone.</td></tr>
+    <tr><td>Live publishers listed in the recording panel</td><td>Owner's <strong>channel list</strong>, always on screen</td></tr>
+    <tr><td>Recording folders named <code>main_…</code> in local time</td><td><code>soundcast_…</code>, in UTC</td></tr>
+  </table>
+  <div class="foot"><span>{{site.name}} Soundcast Translation Guide · v{{doc.version}}</span><span>Page 13 of 13</span></div>
+</section>
+</body>
+</html>

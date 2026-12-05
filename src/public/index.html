@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Soundcast - Room Listener</title>
+  <title>Soundcast - Listener</title>
   <link rel="stylesheet" href="/css/styles.css">
   <style>
     body {
@@ -37,18 +37,6 @@
       font-weight: bold;
       color: #2d3748;
       margin-bottom: 10px;
-    }
-
-    .room-name {
-      font-size: 18px;
-      color: #718096;
-      margin-bottom: 5px;
-    }
-
-    .room-slug {
-      font-size: 14px;
-      color: #a0aec0;
-      font-family: monospace;
     }
 
     .status {
@@ -287,11 +275,10 @@
   <div class="container">
     <div class="header">
       <div class="title">Listener</div>
-      <div class="room-name" id="roomName">Loading room...</div>
     </div>
 
     <div id="status" class="status connecting">
-      Loading room...
+      Connecting...
     </div>
 
     <div id="errorMessage" class="error"></div>
@@ -354,25 +341,15 @@
   <script src="/js/bundles/mediasoup-client.js"></script>
   <script src="/js/common.js"></script>
   <script>
-    // Extract room slug from URL path (/room/:slug/listen)
-    const pathParts = window.location.pathname.split('/');
-    const roomSlug = pathParts[2];
-
-    if (!roomSlug) {
-      showError('Invalid room URL');
-      throw new Error('Room slug not found in URL');
-    }
-
-    document.getElementById('roomName').textContent = `Room: ${roomSlug}`;
 
     // Check for debug mode
     const urlParams = new URLSearchParams(window.location.search);
     const debugMode = urlParams.has('debug');
 
     // WebSocket and WebRTC state (prefixed to avoid conflicts with common.js globals)
-    let ws = null;           // Room WebSocket (for config)
+    let ws = null;           // Config WebSocket
     let sfuWs = null;        // SFU WebSocket (for WebRTC signaling)
-    let roomConfig = null;
+    let listenConfig = null;
     let listenDevice = null;
     let recvTransport = null;
     let listenConsumers = [];
@@ -389,9 +366,9 @@
     let listenRtpCapabilities = null;
 
     // Reconnection state
-    let roomReconnectAttempts = 0;
+    let configReconnectAttempts = 0;
     let sfuReconnectAttempts = 0;
-    let roomReconnectTimer = null;
+    let configReconnectTimer = null;
     let sfuReconnectTimer = null;
     const listenMaxReconnectAttempts = 50;
     const listenBaseReconnectInterval = 1000;
@@ -493,7 +470,7 @@
 
       navigator.mediaSession.metadata = new MediaMetadata({
         title: selectedChannel ? `${selectedChannel} (Live)` : 'Live Audio',
-        artist: roomSlug,
+        artist: 'Soundcast',
         album: 'Soundcast'
       });
 
@@ -552,25 +529,25 @@
       keepAliveInterval = null;
     }
 
-    // Attempt to reconnect to room WebSocket
-    function attemptRoomReconnect() {
-      if (roomReconnectTimer) {
-        clearTimeout(roomReconnectTimer);
-        roomReconnectTimer = null;
+    // Attempt to reconnect to the config WebSocket
+    function attemptConfigReconnect() {
+      if (configReconnectTimer) {
+        clearTimeout(configReconnectTimer);
+        configReconnectTimer = null;
       }
 
-      if (roomReconnectAttempts >= listenMaxReconnectAttempts) {
-        setStatus('Failed to reconnect to room', 'disconnected');
+      if (configReconnectAttempts >= listenMaxReconnectAttempts) {
+        setStatus('Failed to reconnect', 'disconnected');
         return;
       }
 
-      roomReconnectAttempts++;
-      const delay = Math.min(listenBaseReconnectInterval * Math.pow(1.5, roomReconnectAttempts - 1), 30000);
+      configReconnectAttempts++;
+      const delay = Math.min(listenBaseReconnectInterval * Math.pow(1.5, configReconnectAttempts - 1), 30000);
 
-      setStatus(`Reconnecting to room in ${Math.round(delay / 1000)}s... (${roomReconnectAttempts}/${listenMaxReconnectAttempts})`, 'connecting');
+      setStatus(`Reconnecting in ${Math.round(delay / 1000)}s... (${configReconnectAttempts}/${listenMaxReconnectAttempts})`, 'connecting');
 
-      roomReconnectTimer = setTimeout(() => {
-        connectToRoom();
+      configReconnectTimer = setTimeout(() => {
+        connectConfig();
       }, delay);
     }
 
@@ -596,19 +573,19 @@
       }, delay);
     }
 
-    // Connect to room WebSocket
-    function connectToRoom() {
+    // Connect to the config WebSocket
+    function connectConfig() {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws/room/${roomSlug}/listen`;
-      setStatus('Connecting to room...', 'connecting');
+      const wsUrl = `${protocol}//${window.location.host}/ws/listen`;
+      setStatus('Connecting...', 'connecting');
 
       console.log('Connecting to:', wsUrl);
 
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        console.log('Room WebSocket connected');
-        roomReconnectAttempts = 0;
+        console.log('Config WebSocket connected');
+        configReconnectAttempts = 0;
         setStatus('Connected, waiting for configuration...', 'connected');
         ws.send(JSON.stringify({ type: 'get-config' }));
       };
@@ -616,10 +593,10 @@
       ws.onmessage = async (event) => {
         try {
           const message = JSON.parse(event.data);
-          console.log('Received room message:', message);
+          console.log('Received config message:', message);
 
           if (message.type === 'config') {
-            handleRoomConfig(message.data);
+            handleConfig(message.data);
           } else if (message.type === 'error') {
             showError(message.data.message);
             setStatus('Error: ' + message.data.message, 'disconnected');
@@ -637,16 +614,16 @@
       };
 
       ws.onclose = () => {
-        console.log('Room WebSocket closed');
+        console.log('Config WebSocket closed');
         document.getElementById('playerStatus').textContent = 'Disconnected';
-        attemptRoomReconnect();
+        attemptConfigReconnect();
       };
     }
 
-    // Handle room configuration from server
-    function handleRoomConfig(config) {
-      console.log('Room config received:', config);
-      roomConfig = config;
+    // Handle configuration from server
+    function handleConfig(config) {
+      console.log('Config received:', config);
+      listenConfig = config;
 
       // Display config info (only in debug mode)
       if (debugMode) {
@@ -741,7 +718,7 @@
       switch (action) {
         case 'rtpCapabilities':
           listenRtpCapabilities = payload;
-          await joinRoom();
+          await joinChannel();
           break;
 
         case 'listener-transport-created':
@@ -776,18 +753,13 @@
           setStatus('Error: ' + payload.message, 'disconnected');
           break;
 
-        case 'channel-list':
-          // Informational: list of active channels on the SFU
-          console.log('Active channels:', payload);
-          break;
-
         default:
           console.log('Unknown SFU action:', action);
       }
     }
 
-    // Join room - create device and request transport
-    async function joinRoom() {
+    // Join channel - create device and request transport
+    async function joinChannel() {
       try {
         // Ensure a channel is selected
         if (!selectedChannel) {
@@ -810,13 +782,13 @@
         sfuWs.send(JSON.stringify({
           action: 'create-listener-transport',
           data: {
-            channelId: `${roomSlug}:${selectedChannel}`,
+            channelId: selectedChannel,
             displayName: 'Listener'
           }
         }));
       } catch (error) {
-        console.error('Error joining room:', error);
-        showError('Error joining room: ' + error.message);
+        console.error('Error joining channel:', error);
+        showError('Error joining channel: ' + error.message);
       }
     }
 
@@ -825,8 +797,8 @@
       try {
         console.log('Received transport parameters:', transportParams);
 
-        // Create receive transport with dynamic ICE servers from room config
-        const iceServers = getIceServersFromConfig(roomConfig);
+        // Create receive transport with ICE servers from the config
+        const iceServers = getIceServersFromConfig(listenConfig);
         console.log('ICE servers from config:', JSON.stringify(iceServers, null, 2));
         console.log('ICE servers have credentials:', iceServers[0]?.username, iceServers[0]?.credential);
 
@@ -997,7 +969,7 @@
       setMuteState(!isMuted);
     }
 
-    // Leave room
+    // Leave channel
     function leaveChannel() {
       // Notify SFU
       if (sfuWs && sfuWs.readyState === WebSocket.OPEN) {
@@ -1058,7 +1030,7 @@
       document.getElementById('startSection').style.display = 'block';
 
       // Show channel selector again if channels are available
-      if (roomConfig && roomConfig.channels && roomConfig.channels.length > 0) {
+      if (listenConfig && listenConfig.channels && listenConfig.channels.length > 0) {
         document.getElementById('channelSelectorContainer').style.display = 'block';
       }
     }
@@ -1150,13 +1122,13 @@
       const channelSelect = document.getElementById('channelSelect');
       selectedChannel = channelSelect.value;
 
-      if (!selectedChannel && roomConfig && roomConfig.channels && roomConfig.channels.length > 0) {
+      if (!selectedChannel && listenConfig && listenConfig.channels && listenConfig.channels.length > 0) {
         showError('Please select a channel first');
         return;
       }
 
-      if (!roomConfig) {
-        showError('Room configuration not loaded yet');
+      if (!listenConfig) {
+        showError('Configuration not loaded yet');
         return;
       }
 
@@ -1177,8 +1149,8 @@
       selectedChannel = e.target.value;
     });
 
-    // Connect to room on page load
-    connectToRoom();
+    // Connect on page load
+    connectConfig();
   </script>
 </body>
 
