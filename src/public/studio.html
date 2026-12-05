@@ -224,6 +224,19 @@
     .cue.on { background: var(--soft); border-color: #c9d5ee; }
     .cue.on p { color: var(--navy); font-weight: 650; }
     .cue-audio { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    /* Pick which language to hear; tapping the one playing stops it. */
+    .cue { flex-wrap: wrap; }
+    .cue-choices { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+    .cue-choices button {
+      min-height: 44px;
+      padding: 0 18px;
+      border: 1px solid #b9c4d6;
+      border-radius: 999px;
+      background: white;
+      color: var(--navy);
+      font-weight: 650;
+    }
+    .cue-choices button[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: white; }
     .board { display: grid; gap: 8px; }
     .channel {
       display: grid;
@@ -395,7 +408,7 @@
 
       <section id="cue" class="cue">
         <p id="cueCopy">Hear another language in your headphones.</p>
-        <button id="cueBtn" class="ghost" type="button">Hear</button>
+        <div id="cueChoices" class="cue-choices" role="group" aria-label="Language to hear"></div>
         <audio id="monitorAudio" class="cue-audio" autoplay playsinline></audio>
       </section>
 
@@ -651,8 +664,10 @@
       $('eventName').classList.toggle('hidden', !showName);
       if (showName && !eventNameDirty && document.activeElement !== $('eventName')) $('eventName').value = recording.eventName || '';
     }
+    // A language switch briefly stops and restarts the broadcast; keep showing the on-air panel through it.
+    function onAir() { return publisherMedia.active || switchingLanguage; }
     function renderStage() {
-      const live = publisherMedia.active;
+      const live = onAir();
       const stage = $('publisherStage');
       stage.classList.toggle('live', live && !micMuted);
       stage.classList.toggle('muted', live && micMuted);
@@ -674,12 +689,13 @@
       $('muteBroadcastBtn').classList.toggle('hidden', !live || micMuted);
       $('unmuteBroadcastBtn').classList.toggle('hidden', !live || !micMuted);
       // The big "Muted" word says it; the kicker keeps saying you are still on air.
-      if (live) $('micStatus').textContent = 'On air';
+      if (switchingLanguage) $('micStatus').textContent = `Switching to ${$('broadcastChannel').value}…`;
+      else if (live) $('micStatus').textContent = 'On air';
       else $('micStatus').textContent = state.mediaStatus || 'Ready';
       $('transcriptCard').classList.toggle('hidden', !transcriptVisible());
     }
     function renderQuickSwitch() {
-      const live = publisherMedia.active;
+      const live = onAir();
       const all = state.languages;
       const selected = selectedLanguages();
       if (!live) syncStartLanguage(selected);
@@ -731,20 +747,33 @@
         renderCue();
       }
     }
-    function cueTarget() {
-      if (isOwner() && state.boardChannel && state.languages.includes(state.boardChannel)) return state.boardChannel;
-      const mine = $('broadcastChannel').value;
-      // A publisher who pinned languages usually wants to hear the other one they move between.
-      return quickLanguages().find(name => name !== mine) || state.languages.find(name => name !== mine) || '';
+    // One headphones panel for publishers and the owner: every language except the one you are live on.
+    function cueChoices() {
+      const mine = onAir() ? $('broadcastChannel').value : null;
+      return state.languages.filter(name => name !== mine);
     }
     function renderCue() {
-      const target = cueTarget();
-      const show = Boolean(target);
-      $('cue').classList.toggle('hidden', !show);
+      const choices = cueChoices();
+      $('cue').classList.toggle('hidden', choices.length === 0);
       $('cue').classList.toggle('on', state.cue);
-      $('cueBtn').textContent = state.cue ? 'Stop hearing' : `Hear ${target || ''}`.trim();
+        $('cueChoices').replaceChildren(...choices.map(name => {
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        const playing = state.cue && state.cueChannel === name;
+        choice.textContent = state.cueBusy === name ? `${name}…` : name;
+        choice.setAttribute('aria-pressed', String(playing));
+        choice.setAttribute('aria-label', playing ? `Stop hearing ${name}` : `Hear ${name}`);
+        choice.disabled = Boolean(state.cueBusy);
+        choice.addEventListener('click', async () => {
+          state.cueBusy = name;
+          renderCue();
+          try { await hearChannel(playing ? null : name); }
+          finally { state.cueBusy = null; renderCue(); }
+        });
+        return choice;
+      }));
       $('cueCopy').textContent = state.cue
-        ? `${state.cueChannel || target} in your headphones. Use headphones so the room does not hear it.`
+        ? `${state.cueChannel} in your headphones. Use headphones so the room does not hear it. Tap it again to stop.`
         : (state.listenStatus && !listenerMedia.active ? state.listenStatus : 'Hear another language in your headphones.');
     }
     function renderBoard() {
@@ -824,7 +853,7 @@
     }
     function transcriptVisible() {
       if (!state.auth) return false;
-      if (!isOwner()) return publisherMedia.active && Boolean(state.recording.transcriptionActive);
+      if (!isOwner()) return onAir() && Boolean(state.recording.transcriptionActive);
       return Boolean(state.boardChannel) || state.reviewingArchive;
     }
     function renderTranscriptChrome() {
@@ -1116,6 +1145,8 @@
       // Speakers are named after their language on the board, in recordings and in transcripts.
       const name = `${channel_name} speaker`;
       if (!channel_name) { state.mediaStatus = 'Pick the languages you will speak'; renderStage(); return; }
+      // Hearing the language you are about to speak on would play your own voice back to you.
+      if (listenerMedia.active && state.cueChannel === channel_name) await hearChannel(null);
       state.starting = true;
       state.blocked = false;
       renderStage();
@@ -1154,6 +1185,7 @@
       micMuted = false;
       state.mediaStatus = 'Ready';
       renderStage();
+      renderCue();
       startPreview();
     }
 
@@ -1311,9 +1343,6 @@
       state.boardChannel = name;
       state.reviewingArchive = false;
       renderBoard();
-      // Already monitoring: follow the owner to the channel they picked, so the cue tells the truth.
-      if (listenerMedia.active && state.cueChannel !== name) await hearChannel(name);
-      renderCue();
       // Coming back from an earlier session: the board is live, so show the live transcript.
       const activeId = state.recording.transcriptionSessionId;
       if (activeId && transcripts.selected?.id !== activeId) {
@@ -1367,7 +1396,7 @@
     $('roomBtn').addEventListener('click', () => setRoomOpen($('roomPanel').classList.contains('hidden')));
     $('speakBtn').addEventListener('click', () => {
       // Toggle the stage. While live it stays open: stop the broadcast to close it.
-      if (document.body.classList.contains('speaking') && !publisherMedia.active) {
+      if (document.body.classList.contains('speaking') && !onAir()) {
         setSpeaking(false);
         stopPreview();
         return;
@@ -1476,10 +1505,6 @@
         state.listenStatus = error.message;
       }
     }
-    $('cueBtn').addEventListener('click', async () => {
-      await hearChannel(listenerMedia.active ? null : cueTarget());
-      renderCue();
-    });
     $('transcriptSession').addEventListener('change', () => {
       const sessionId = Number($('transcriptSession').value);
       if (!sessionId) return;
