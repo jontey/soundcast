@@ -337,6 +337,21 @@
       background: white;
     }
 
+    .speaker-action {
+      margin-top: 8px;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 1px solid #b9c4d6;
+      border-radius: 999px;
+      background: white;
+      color: var(--action, #2e54a6);
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .speaker-hint { margin: 6px 0 0; font-size: .82rem; line-height: 1.4; color: var(--muted); }
+    .player-card.live .speaker-action, .player-card.muted .speaker-action { background: #ffffff12; border-color: #ffffff55; color: white; }
+    .player-card.live .speaker-hint, .player-card.muted .speaker-hint { color: inherit; opacity: .8; }
+
     .player-card.live #speakerSelect, .player-card.muted #speakerSelect {
       border-color: #ffffff44;
       background: #ffffff12;
@@ -431,6 +446,8 @@
         <select id="speakerSelect">
           <option value="">System Default</option>
         </select>
+        <button id="speakerUnlock" class="speaker-action" type="button" hidden>Show my headphones</button>
+        <p id="speakerHint" class="speaker-hint" hidden></p>
       </div>
 
       <div id="audioControls" style="display: none;">
@@ -1188,46 +1205,81 @@
     const speakerSelect = document.getElementById('speakerSelect');
     const speakerControl = document.getElementById('speakerControl');
 
-    // Check if setSinkId is supported
+    // Speaker choice. Phones and Safari route audio themselves (no setSinkId), so the control stays hidden there.
+    // Chrome only lists speakers to pages with microphone permission; Firefox offers its own speaker prompt.
     const canSelectSpeaker = typeof audioElement.setSinkId === 'function';
+    const canPromptSpeaker = typeof navigator.mediaDevices?.selectAudioOutput === 'function';
+    const speakerUnlock = document.getElementById('speakerUnlock');
+    const speakerHint = document.getElementById('speakerHint');
+    const SPEAKER_KEY = 'listenerSpeakerId';
 
-    // Enumerate and populate audio output devices
+    function setSpeakerHint(text) {
+      speakerHint.textContent = text || '';
+      speakerHint.hidden = !text;
+    }
+
+    async function applySpeaker(deviceId) {
+      await audioElement.setSinkId(deviceId || '');
+      if (deviceId) localStorage.setItem(SPEAKER_KEY, deviceId);
+      else localStorage.removeItem(SPEAKER_KEY);
+    }
+
     async function updateSpeakerList() {
       if (!canSelectSpeaker) {
         console.log('Speaker selection not supported in this browser');
         return;
       }
-
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
-        // Filter out the 'default' device since we add our own Default option
-        const audioOutputs = devices.filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default');
-
-        // Clear existing options except default
-        speakerSelect.innerHTML = '<option value="">System Default</option>';
-
-        audioOutputs.forEach(device => {
-          const option = document.createElement('option');
-          option.value = device.deviceId;
-          option.textContent = device.label || `Speaker ${speakerSelect.options.length}`;
-          speakerSelect.appendChild(option);
-        });
-
-        // Show control only if there are multiple options (Default + at least one other)
-        if (audioOutputs.length >= 1) {
-          speakerControl.style.display = 'block';
+        const outputs = devices.filter(d => d.kind === 'audiooutput');
+        // Without permission the browser hides the list: one entry with no id or name.
+        const listed = outputs.filter(d => d.deviceId && d.deviceId !== 'default');
+        const current = audioElement.sinkId || localStorage.getItem(SPEAKER_KEY) || '';
+        speakerSelect.replaceChildren(new Option('System Default', ''), ...listed.map((d, n) => new Option(d.label || `Speaker ${n + 1}`, d.deviceId)));
+        if (current && !listed.some(d => d.deviceId === current) && canPromptSpeaker && audioElement.sinkId === current) {
+          // Firefox: a speaker chosen through its prompt is usable without appearing in the list.
+          speakerSelect.append(new Option('Chosen speaker', current));
         }
+        speakerSelect.value = [...speakerSelect.options].some(o => o.value === current) ? current : '';
+        if (speakerSelect.value && audioElement.sinkId !== speakerSelect.value) {
+          await applySpeaker(speakerSelect.value).catch(() => {});
+        }
+        const locked = listed.length === 0;
+        speakerSelect.hidden = locked && !speakerSelect.value;
+        speakerUnlock.hidden = !locked;
+        speakerUnlock.textContent = canPromptSpeaker ? 'Choose speaker…' : 'Show my headphones';
+        if (!locked) setSpeakerHint('');
+        else if (!canPromptSpeaker) setSpeakerHint('Your browser asks for microphone access before it lists speakers. The microphone is switched off straight away; nothing is recorded.');
+        speakerControl.style.display = 'block';
       } catch (err) {
         console.error('Error enumerating audio devices:', err);
       }
     }
 
+    speakerUnlock.addEventListener('click', async () => {
+      try {
+        if (canPromptSpeaker) {
+          const device = await navigator.mediaDevices.selectAudioOutput();
+          await applySpeaker(device.deviceId);
+        } else {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach(track => track.stop());
+        }
+        await updateSpeakerList();
+      } catch (err) {
+        if (err.name === 'NotAllowedError') {
+          setSpeakerHint('Not allowed, so the browser will not list speakers. You can still choose headphones as your computer\'s sound output instead.');
+        } else if (err.name !== 'AbortError') {
+          showError('Could not list speakers: ' + err.message);
+        }
+      }
+    });
+
     // Handle speaker selection change
     speakerSelect.addEventListener('change', async (e) => {
-      const deviceId = e.target.value;
       try {
-        await audioElement.setSinkId(deviceId);
-        console.log('Audio output changed to:', deviceId || 'default');
+        await applySpeaker(e.target.value);
+        console.log('Audio output changed to:', e.target.value || 'default');
       } catch (err) {
         console.error('Error setting audio output:', err);
         showError('Failed to change speaker: ' + err.message);
